@@ -10,7 +10,6 @@ const need = (k: string) => {
   return v;
 };
 const prod = process.env.NODE_ENV === "production";
-if (prod && process.env.MAIL_TRANSPORT === "console") throw new Error("MAIL_TRANSPORT=console is not allowed in production");
 
 const { db, close } = createDb(need("DATABASE_URL"));
 const redis = new Redis(need("REDIS_URL"), { maxRetriesPerRequest: 2 });

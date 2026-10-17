@@ -7,8 +7,9 @@ export interface Mailer {
 
 export const consoleMailer: Mailer = {
   async send(m) {
-    // Dev only: never use in production, bodies contain single-use tokens.
-    console.log(JSON.stringify({ level: "info", msg: "mail", to: m.to, subject: m.subject, text: m.text }));
+    // Bodies contain single-use tokens: only print them outside production.
+    const body = process.env.NODE_ENV === "production" ? {} : { text: m.text };
+    console.log(JSON.stringify({ level: "info", msg: "mail", to: m.to, subject: m.subject, ...body }));
   },
 };
 
