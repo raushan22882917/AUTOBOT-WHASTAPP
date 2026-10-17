@@ -56,6 +56,12 @@ describe("provider wire formats (fixtures, not live APIs)", () => {
     expect(ev.at(-1)).toMatchObject({ type: "finish", reason: "tool_use" });
     const body = JSON.parse((vi.mocked(fetch).mock.calls[0]![1] as RequestInit).body as string);
     expect(body.stream).toBe(true);
+    expect((vi.mocked(fetch).mock.calls[0]![1] as RequestInit).headers).not.toHaveProperty("anthropic-workspace-id");
+  });
+  it("sends the workspace header for user-scoped keys and reports the provider's error message", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: { message: "needs workspace" } }), { status: 400 })));
+    await expect(collect(anthropicProvider({ apiKey: "k", workspaceId: "wrkspc_1" }).stream(req))).rejects.toThrow(/400: needs workspace/);
+    expect(((vi.mocked(fetch).mock.calls[0]![1] as RequestInit).headers as Record<string, string>)["anthropic-workspace-id"]).toBe("wrkspc_1");
   });
   it("parses OpenAI-compatible text, split tool-call args and usage", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => sse([

@@ -32,12 +32,16 @@ async function post(url: string, headers: Record<string, string>, body: unknown,
   let res: Response;
   try { res = await fetch(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body), signal }); }
   catch (e) { throw new ProviderError(`Network error: ${(e as Error).message}`, undefined, true); }
-  if (!res.ok) throw new ProviderError(`Provider returned ${res.status}`, res.status, retryableStatus(res.status));
+  if (!res.ok) {
+    // Surface the provider's own explanation (never includes our credentials) so misconfiguration is diagnosable.
+    const detail = await res.text().then((t) => { try { return (JSON.parse(t) as { error?: { message?: string } }).error?.message ?? ""; } catch { return ""; } }).catch(() => "");
+    throw new ProviderError(`Provider returned ${res.status}${detail ? `: ${detail.slice(0, 240)}` : ""}`, res.status, retryableStatus(res.status));
+  }
   return res;
 }
 
 /** Anthropic Messages API (streaming + tool use). Not exercised against the live API in this repo's tests. */
-export function anthropicProvider(o: { apiKey: string; baseUrl?: string; timeoutMs?: number }): LlmProvider {
+export function anthropicProvider(o: { apiKey: string; baseUrl?: string; timeoutMs?: number; /** Required when the key is user-scoped rather than workspace-scoped. */ workspaceId?: string }): LlmProvider {
   const toWire = (m: ChatMessage) => {
     if (m.role === "tool") return { role: "user", content: [{ type: "tool_result", tool_use_id: m.toolCallId, content: m.content }] };
     if (m.role === "assistant" && m.toolCalls?.length)
@@ -47,7 +51,7 @@ export function anthropicProvider(o: { apiKey: string; baseUrl?: string; timeout
   return {
     name: "anthropic",
     async *stream(req) {
-      const res = await post(`${o.baseUrl ?? "https://api.anthropic.com"}/v1/messages`, { "x-api-key": o.apiKey, "anthropic-version": "2023-06-01" }, {
+      const res = await post(`${o.baseUrl ?? "https://api.anthropic.com"}/v1/messages`, { "x-api-key": o.apiKey, "anthropic-version": "2023-06-01", ...(o.workspaceId ? { "anthropic-workspace-id": o.workspaceId } : {}) }, {
         model: req.model, system: req.system, max_tokens: req.maxTokens, temperature: req.temperature, stream: true,
         messages: req.messages.map(toWire),
         ...(req.tools?.length ? { tools: req.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters })) } : {}),
