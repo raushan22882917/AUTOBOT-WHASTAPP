@@ -22,7 +22,7 @@ export const noTools: ToolRuntime = { async list() { return []; }, async execute
 export interface RuntimeDeps { db: Db; embedder: Embedder; providers: ProviderRegistry; tools?: ToolRuntime; onEvent?: (e: TurnEvent, c: { workspaceId: string; conversationId: string }) => void }
 
 export interface RunInput {
-  workspaceId: string; agentId: string; message: string; channel?: string; conversationId?: string | null; contactId?: string | null;
+  workspaceId: string; agentId: string; message: string; channel?: string; conversationId?: string | null; contactId?: string | null; visitorId?: string | null;
   /** Draft config merged over the published config (Playground "test before publishing"). */
   configOverride?: Record<string, unknown>; signal?: AbortSignal; metadata?: Record<string, unknown>;
 }
@@ -72,7 +72,7 @@ export async function* runTurn(deps: RuntimeDeps, input: RunInput): AsyncGenerat
     if (!c) { yield { type: "error", code: "not_found", message: "Conversation not found" }; return; }
     status = c.status;
   } else {
-    const [c] = await withTenant(db, { workspaceId: ws }, (tx) => tx.insert(schema.conversations).values({ workspaceId: ws, agentId: agent.id, contactId: input.contactId ?? null, channel: input.channel ?? "api", title: input.message.slice(0, 80), metadata: input.metadata ?? {} }).returning());
+    const [c] = await withTenant(db, { workspaceId: ws }, (tx) => tx.insert(schema.conversations).values({ workspaceId: ws, agentId: agent.id, contactId: input.contactId ?? null, visitorId: input.visitorId ?? null, channel: input.channel ?? "api", title: input.message.slice(0, 80), metadata: input.metadata ?? {} }).returning());
     convId = c!.id;
   }
   const conversationId = convId;

@@ -20,7 +20,7 @@ const queue = new Queue("ingest", { connection: new Redis(need("REDIS_URL"), { m
 const app = createApp({
   db, redis, mailer: consoleMailer, embedder: embedderFromEnv(), providers: registryFromEnv(),
   jobs: { async enqueue(name, data) { await queue.add(name, data); } },
-  config: { webOrigin: process.env.WEB_ORIGIN ?? "http://localhost:3000", secureCookies: prod, apiKeyRatePerMin: 600 },
+  config: { webOrigin: process.env.WEB_ORIGIN ?? "http://localhost:3000", secureCookies: prod, apiKeyRatePerMin: 600, signingKey: need("SIGNING_KEY"), publicUrl: process.env.PUBLIC_URL ?? `http://localhost:${process.env.API_PORT ?? 4000}` },
 });
 
 const server = serve({ fetch: app.fetch, port: Number(process.env.API_PORT ?? 4000) });

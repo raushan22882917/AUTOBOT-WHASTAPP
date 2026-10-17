@@ -81,6 +81,7 @@ export const agents = pgTable("agents", {
   config: jsonb("config").notNull().default({}),
   version: integer("version").notNull().default(1),
   publicKey: text("public_key").notNull().default(sql`replace(gen_random_uuid()::text, '-', '')`),
+  identitySecret: text("identity_secret").notNull().default(sql`replace(gen_random_uuid()::text, '-', '')`),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
@@ -148,6 +149,7 @@ export const conversations = pgTable("conversations", {
   workspaceId: uuid("workspace_id").notNull(),
   agentId: uuid("agent_id").notNull(),
   contactId: uuid("contact_id"),
+  visitorId: text("visitor_id"),
   channel: text("channel").notNull().default("api"),
   status: text("status").notNull().default("open"),
   title: text("title"),

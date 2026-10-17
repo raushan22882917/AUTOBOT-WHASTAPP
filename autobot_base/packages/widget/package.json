@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts" },
-  "scripts": { "typecheck": "tsc -p .", "test": "vitest run --passWithNoTests" },
-  "devDependencies": { "typescript": "^5.7.2", "vitest": "^2.1.8" }
+  "exports": { ".": "./src/markdown.ts" },
+  "scripts": { "build": "node build.mjs", "typecheck": "tsc -p .", "test": "vitest run" },
+  "devDependencies": { "esbuild": "^0.25.0", "typescript": "^5.7.2", "vitest": "^2.1.8", "@types/node": "^22.10.2" }
 }

@@ -20,6 +20,10 @@ export interface Config {
   secureCookies: boolean;
   /** Requests per minute allowed per API key. */
   apiKeyRatePerMin: number;
+  /** HMAC key for visitor session tokens (>= 32 chars in production). */
+  signingKey: string;
+  /** Public base URL of this API (used to build embed snippets). */
+  publicUrl: string;
 }
 
 export interface Jobs {
