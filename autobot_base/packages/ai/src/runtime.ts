@@ -1,5 +1,6 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { validateUi } from "@agentbase/core/ui-spec";
+import { redactPii } from "@agentbase/core";
 import { AgentConfig, CREDITS_PER_TURN, MODELS, PLAN_LIMITS, type Plan } from "@agentbase/core";
 import { schema, withTenant, type Db } from "@agentbase/db";
 import { retrieve, type Embedder, type Retrieved } from "@agentbase/ingest";
@@ -68,12 +69,21 @@ export async function monthCredits(db: Db, workspaceId: string, agentId?: string
   });
 }
 
+export async function workspacePrivacy(db: Db, workspaceId: string) {
+  const [w] = await withTenant(db, { workspaceId }, (tx) => tx.select({ redactStorage: schema.workspaces.redactStorage, redactModel: schema.workspaces.redactModel, hipaa: schema.workspaces.hipaaMode }).from(schema.workspaces).where(eq(schema.workspaces.id, workspaceId)));
+  return { redactStorage: Boolean(w?.redactStorage || w?.hipaa), redactModel: Boolean(w?.redactModel || w?.hipaa), hipaa: Boolean(w?.hipaa) };
+}
+
 export async function* runTurn(deps: RuntimeDeps, input: RunInput): AsyncGenerator<TurnEvent> {
   const { db } = deps; const ws = input.workspaceId; const started = Date.now();
   const tools = deps.tools ?? noTools;
   const loaded = await loadAgentConfig(db, ws, input.agentId, input.configOverride);
   if (!loaded) { yield { type: "error", code: "not_found", message: "Agent not found" }; return; }
   const { agent, config } = loaded;
+  const privacy = await workspacePrivacy(db, ws);
+  // HIPAA mode: only the customer's own endpoint (custom:*) or the local demo model may see conversation text.
+  if (privacy.hipaa && !config.model.startsWith("custom:") && config.model !== "demo-extractive") { yield { type: "error", code: "hipaa_provider_not_allowed", message: "HIPAA mode requires a custom (customer-controlled) model endpoint." }; return; }
+  const store = (t: string) => (privacy.redactStorage ? redactPii(t).text : t);
 
   // ---- conversation + user message
   let convId = input.conversationId ?? null; let status = "open";
@@ -83,7 +93,7 @@ export async function* runTurn(deps: RuntimeDeps, input: RunInput): AsyncGenerat
     if (!c) { yield { type: "error", code: "not_found", message: "Conversation not found" }; return; }
     status = c.status;
   } else {
-    const [c] = await withTenant(db, { workspaceId: ws }, (tx) => tx.insert(schema.conversations).values({ workspaceId: ws, agentId: agent.id, contactId: input.contactId ?? null, visitorId: input.visitorId ?? null, channel: input.channel ?? "api", title: input.message.slice(0, 80), metadata: input.metadata ?? {} }).returning());
+    const [c] = await withTenant(db, { workspaceId: ws }, (tx) => tx.insert(schema.conversations).values({ workspaceId: ws, agentId: agent.id, contactId: input.contactId ?? null, visitorId: input.visitorId ?? null, channel: input.channel ?? "api", title: store(input.message).slice(0, 80), metadata: input.metadata ?? {} }).returning());
     convId = c!.id;
   }
   const conversationId = convId;
@@ -91,7 +101,7 @@ export async function* runTurn(deps: RuntimeDeps, input: RunInput): AsyncGenerat
   if (!input.resume) {
     const [um] = await withTenant(db, { workspaceId: ws }, async (tx) => {
       await tx.update(schema.conversations).set({ updatedAt: new Date(), ...(status === "closed" ? { status: "open", endedAt: null } : {}) }).where(eq(schema.conversations.id, conversationId));
-      return tx.insert(schema.messages).values({ workspaceId: ws, conversationId, role: "user", content: input.message }).returning({ id: schema.messages.id });
+      return tx.insert(schema.messages).values({ workspaceId: ws, conversationId, role: "user", content: store(input.message) }).returning({ id: schema.messages.id });
     });
     userMessageId = um!.id;
   }
@@ -206,6 +216,7 @@ export async function* runTurn(deps: RuntimeDeps, input: RunInput): AsyncGenerat
     else if ((m.role === "assistant" || m.role === "human") && m.content) msgs.push({ role: "assistant", content: m.content });
   }
   if (!input.resume) msgs.push({ role: "user", content: input.message });
+  if (privacy.redactModel) for (const m of msgs) if (m.role === "user" || m.role === "assistant") m.content = redactPii(m.content).text;
 
   let text = ""; let inTok = 0; let outTok = 0; let reason = "stop"; let usedModel = config.model;
   const toolTrace: { id: string; name: string; args: unknown; result?: unknown }[] = [];
@@ -268,7 +279,7 @@ export async function* runTurn(deps: RuntimeDeps, input: RunInput): AsyncGenerat
   const spent = CREDITS_PER_TURN[(MODELS[usedModel as keyof typeof MODELS]?.tier ?? tier)];
   const latency = Date.now() - started;
   const am = await withTenant(db, { workspaceId: ws }, async (tx) => {
-    const [row] = await tx.insert(schema.messages).values({ workspaceId: ws, conversationId, role: "assistant", content: text, parts: { citations, toolTrace, ...(pendingCall ? { toolCalls: [pendingCall], pendingTool: true } : {}), retrieved: rt.chunks.map((c, i) => ({ index: i + 1, id: c.id, score: c.score, similarity: c.similarity })) }, model: usedModel, inputTokens: inTok, outputTokens: outTok, latencyMs: latency }).returning({ id: schema.messages.id });
+    const [row] = await tx.insert(schema.messages).values({ workspaceId: ws, conversationId, role: "assistant", content: store(text), parts: { citations, toolTrace, ...(pendingCall ? { toolCalls: [pendingCall], pendingTool: true } : {}), retrieved: rt.chunks.map((c, i) => ({ index: i + 1, id: c.id, score: c.score, similarity: c.similarity })) }, model: usedModel, inputTokens: inTok, outputTokens: outTok, latencyMs: latency }).returning({ id: schema.messages.id });
     await tx.insert(schema.usageEvents).values({ workspaceId: ws, agentId: agent.id, conversationId, kind: "chat", model: usedModel, inputTokens: inTok, outputTokens: outTok, credits: String(spent), latencyMs: latency });
     return row!;
   });

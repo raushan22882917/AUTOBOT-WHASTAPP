@@ -14,17 +14,24 @@
     "@agentbase/ai": "workspace:*",
     "@agentbase/core": "workspace:*",
     "@agentbase/db": "workspace:*",
+    "@agentbase/ingest": "workspace:*",
+    "@agentbase/sdk": "workspace:*",
     "@hono/node-server": "^1.13.7",
     "@node-rs/argon2": "^2.0.2",
-    "@agentbase/ingest": "workspace:*",
-    "bullmq": "^5.34.2",
     "ajv": "^8.17.1",
     "ajv-formats": "^3.0.1",
-    "@agentbase/sdk": "workspace:*",
+    "bullmq": "^5.34.2",
     "drizzle-orm": "^0.45.2",
     "hono": "^4.6.14",
     "ioredis": "^5.4.2",
+    "otpauth": "^9.5.2",
     "zod": "^3.24.1"
   },
-  "devDependencies": { "@types/node": "^22.10.2", "tsup": "^8.3.5", "tsx": "^4.19.2", "typescript": "^5.7.2", "vitest": "^2.1.8" }
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "tsup": "^8.3.5",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
 }

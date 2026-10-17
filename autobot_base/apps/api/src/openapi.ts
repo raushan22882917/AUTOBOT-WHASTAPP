@@ -17,6 +17,12 @@ const ops: Op[] = [
   { m: "get", p: "/v1/auth/sessions", tag: "Auth", s: "List your sessions" },
   { m: "delete", p: "/v1/auth/sessions/{id}", tag: "Auth", s: "Revoke a session", status: 204 },
   { m: "get", p: "/v1/me", tag: "Auth", s: "Current user", res: "Me" },
+  { m: "post", p: "/v1/auth/login/mfa", tag: "Auth", s: "Complete login with a TOTP or backup code", public: true },
+  { m: "post", p: "/v1/auth/mfa/setup", tag: "Auth", s: "Begin TOTP enrolment (returns secret and otpauth URL)" },
+  { m: "post", p: "/v1/auth/mfa/enable", tag: "Auth", s: "Confirm TOTP enrolment (returns one-time backup codes)" },
+  { m: "post", p: "/v1/auth/mfa/disable", tag: "Auth", s: "Disable TOTP (requires password and a code)", status: 204 },
+  { m: "post", p: "/v1/auth/magic-link", tag: "Auth", s: "Email a one-time sign-in link", status: 202, public: true },
+  { m: "post", p: "/v1/auth/magic-link/verify", tag: "Auth", s: "Redeem a magic-link token", public: true },
   { m: "get", p: "/v1/models", tag: "Agents", s: "Models available on this deployment" },
   { m: "post", p: "/v1/invitations/accept", tag: "Workspaces", s: "Accept an invitation" },
   // workspaces
@@ -29,6 +35,12 @@ const ops: Op[] = [
   { m: "get", p: `${W}/api-keys`, tag: "API keys", s: "List API keys (user session only)", scope: "apikeys:manage" },
   { m: "post", p: `${W}/api-keys`, tag: "API keys", s: "Create an API key (secret shown once)", scope: "apikeys:manage", status: 201 },
   { m: "delete", p: `${W}/api-keys/{id}`, tag: "API keys", s: "Revoke an API key", scope: "apikeys:manage", status: 204 },
+  { m: "get", p: `${W}/privacy`, tag: "Privacy", s: "Retention, PII redaction and HIPAA settings", scope: "apikeys:manage" },
+  { m: "patch", p: `${W}/privacy`, tag: "Privacy", s: "Update retention, redaction and HIPAA mode", scope: "apikeys:manage" },
+  { m: "get", p: `${W}/contacts/{id}/export`, tag: "Privacy", s: "GDPR: export everything held about a contact", scope: "apikeys:manage" },
+  { m: "delete", p: `${W}/contacts/{id}`, tag: "Privacy", s: "GDPR: delete a contact and all linked data (returns a verified receipt)", scope: "apikeys:manage" },
+  { m: "post", p: `${W}/export`, tag: "Privacy", s: "Export the whole workspace as JSON (no secrets)", scope: "apikeys:manage" },
+  { m: "delete", p: `${W}`, tag: "Privacy", s: "Permanently delete the workspace (owner; requires confirm_slug)" },
   { m: "get", p: `${W}/audit-logs`, tag: "Workspaces", s: "Audit log", scope: "audit:read" },
   { m: "get", p: `${W}/usage`, tag: "Usage", s: "Monthly credit and token usage", scope: "workspace:read", res: "Usage" },
   { m: "get", p: `${W}/analytics`, tag: "Usage", s: "Analytics overview (JSON or CSV)", scope: "conversations:read", q: ["from", "to", "agent_id", "format"] },
@@ -146,6 +158,7 @@ const ops: Op[] = [
   // ops
   { m: "get", p: "/healthz", tag: "Ops", s: "Liveness", public: true },
   { m: "get", p: "/readyz", tag: "Ops", s: "Readiness (database + Redis)", public: true },
+  { m: "get", p: "/metrics", tag: "Ops", s: "Prometheus metrics (Bearer METRICS_TOKEN)", public: true },
   { m: "get", p: "/openapi.json", tag: "Ops", s: "This document", public: true },
 ];
 

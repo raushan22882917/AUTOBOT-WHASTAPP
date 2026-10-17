@@ -12,6 +12,8 @@ export const users = pgTable("users", {
   name: text("name").notNull().default(""),
   passwordHash: text("password_hash").notNull(),
   emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
+  totpEnvelope: jsonb("totp_envelope"),
+  totpEnabled: boolean("totp_enabled").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 export const sessions = pgTable("sessions", {
@@ -41,6 +43,10 @@ export const workspaces = pgTable("workspaces", {
   stripeCustomerId: text("stripe_customer_id"),
   planStatus: text("plan_status").notNull().default("active"),
   spendCapCredits: integer("spend_cap_credits"),
+  retentionDays: integer("retention_days"),
+  redactStorage: boolean("redact_storage").notNull().default(false),
+  redactModel: boolean("redact_model").notNull().default(false),
+  hipaaMode: boolean("hipaa_mode").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 export const members = pgTable(
@@ -387,4 +393,19 @@ export const webhookDeliveries = pgTable("webhook_deliveries", {
   error: text("error"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+});
+
+export const mfaBackupCodes = pgTable("mfa_backup_codes", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: uuid("user_id").notNull(),
+  codeHash: text("code_hash").notNull(),
+  usedAt: timestamp("used_at", { withTimezone: true }),
+});
+export const deletionReceipts = pgTable("deletion_receipts", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  kind: text("kind").notNull(),
+  subjectHash: text("subject_hash").notNull(),
+  counts: jsonb("counts").notNull(),
+  verified: boolean("verified").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });

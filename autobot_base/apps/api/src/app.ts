@@ -14,6 +14,7 @@ import { registerHelpdeskRoutes } from "./helpdesk.js";
 import { registerChannelRoutes } from "./channels/routes.js";
 import { registerPlatformRoutes } from "./platform.js";
 import { registerMcpRoutes } from "./mcp.js";
+import { mfaToken, metricsMiddleware, registerSecurityRoutes, securityMiddleware } from "./security.js";
 import { registerOpenApiRoutes } from "./openapi.js";
 import { idempotency } from "./idempotency.js";
 import { emitEvent } from "@agentbase/ai";
@@ -45,6 +46,8 @@ export function createApp(deps: Deps) {
   const app = new Hono<Env>();
   const ws = workspaceScope(deps);
 
+  app.use("*", metricsMiddleware);
+  for (const mw of securityMiddleware(deps)) app.use("*", mw);
   app.use("*", async (c, next) => {
     const id = c.req.header("x-request-id")?.slice(0, 64) || crypto.randomUUID();
     c.set("requestId", id);
@@ -61,6 +64,7 @@ export function createApp(deps: Deps) {
       return c.json({ error: { code: err.code, message: err.message, details: err.details, request_id: requestId } }, err.status as 400);
     }
     console.error(JSON.stringify({ level: "error", msg: "unhandled", request_id: requestId, err: String(err) }));
+    deps.config.reportError?.(err, { requestId, path: c.req.path });
     return c.json({ error: { code: "internal_error", message: "Internal error", request_id: requestId } }, 500);
   });
   app.notFound((c) => c.json({ error: { code: "not_found", message: "Not found", request_id: c.get("requestId") } }, 404));
@@ -102,6 +106,7 @@ export function createApp(deps: Deps) {
     const [u] = await deps.db.select().from(schema.users).where(eq(schema.users.email, body.email));
     const ok = await verifyPassword(u?.passwordHash, body.password);
     if (!u || !ok) throw new AppError("unauthenticated", "Invalid email or password");
+    if (u.totpEnabled) return c.json({ mfa_required: true, mfa_token: mfaToken(deps.config.signingKey, u.id) });
     const s = await createSession(deps, u.id, clientIp(c), c.req.header("user-agent"));
     setSessionCookie(c, deps, s.token, s.expiresAt);
     return c.json({ user: { id: u.id, email: u.email } });
@@ -413,6 +418,7 @@ export function createApp(deps: Deps) {
   registerChannelRoutes(app, deps);
   registerPlatformRoutes(app, deps);
   registerMcpRoutes(app, deps);
+  registerSecurityRoutes(app, deps);
   registerOpenApiRoutes(app, () => deps.config.publicUrl);
   registerPublicRoutes(app, deps);
 

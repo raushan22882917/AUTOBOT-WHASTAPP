@@ -27,7 +27,12 @@ ingest.on("failed", (job, err) => console.error(JSON.stringify({ level: "error",
 // Scheduler: every minute enqueue sources whose scheduled re-crawl is due (change detection is in processSource).
 const ingestQueue = new Queue("ingest", { connection, defaultJobOptions: { attempts: 2, backoff: { type: "exponential", delay: 2000 }, removeOnComplete: 500, removeOnFail: 1000 } });
 const system = new Queue("system", { connection });
-const sched = new Worker("system", async () => {
+const sched = new Worker("system", async (job) => {
+  if (job.name === "purge-retention") {
+    const rows = (await db.execute(sql`SELECT ws_id, removed FROM purge_retention()`)) as unknown as { ws_id: string; removed: number }[];
+    log({ msg: "retention purge", workspaces: rows.length, conversations: rows.reduce((n, r) => n + Number(r.removed), 0) });
+    return;
+  }
   const due = (await db.execute(sql`SELECT source_id, ws_id FROM due_sources(50)`)) as unknown as { source_id: string; ws_id: string }[];
   for (const d of due) {
     await ingestQueue.add("ingest", { workspaceId: d.ws_id, sourceId: d.source_id }, { jobId: `recrawl-${d.source_id}-${Math.floor(Date.now() / 60000)}` });
@@ -37,6 +42,7 @@ const sched = new Worker("system", async () => {
 sched.on("failed", (_j, err) => console.error(JSON.stringify({ level: "error", msg: "scheduler failed", err: err.message })));
 // Webhook delivery loop: claim + attempt due deliveries every few seconds (retries/backoff are persisted in the DB).
 const hookTimer = setInterval(() => { runDueDeliveries({ db, masterKey }).catch((e) => console.error(JSON.stringify({ level: "error", msg: "webhook tick failed", err: String(e) }))); }, 5000);
+await system.add("purge-retention", {}, { repeat: { every: 6 * 3600_000 }, jobId: "purge-retention" });
 await system.add("scan-due-sources", {}, { repeat: { every: 60_000 }, jobId: "scan-due-sources" });
 log({ msg: "worker started", embedder: embedder.name });
 
