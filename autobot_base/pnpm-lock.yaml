@@ -44,6 +44,12 @@ importers:
       '@node-rs/argon2':
         specifier: ^2.0.2
         version: 2.2.2
+      ajv:
+        specifier: ^8.17.1
+        version: 8.20.0
+      ajv-formats:
+        specifier: ^3.0.1
+        version: 3.0.1(ajv@8.20.0)
       bullmq:
         specifier: ^5.34.2
         version: 5.81.5
@@ -106,6 +112,12 @@ importers:
 
   apps/worker:
     dependencies:
+      '@agentbase/ai':
+        specifier: workspace:*
+        version: link:../../packages/ai
+      '@agentbase/core':
+        specifier: workspace:*
+        version: link:../../packages/core
       '@agentbase/db':
         specifier: workspace:*
         version: link:../../packages/db

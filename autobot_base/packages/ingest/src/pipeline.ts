@@ -7,7 +7,7 @@ import { toVectorLiteral, type Embedder } from "./embed.js";
 import { parseDocument } from "./parse.js";
 import { safeFetch, type SafeFetchOptions } from "./ssrf.js";
 
-export interface PipelineDeps { db: Db; embedder: Embedder; fetchOptions?: SafeFetchOptions }
+export interface PipelineDeps { db: Db; embedder: Embedder; fetchOptions?: SafeFetchOptions; /** Called when a source reaches ready/failed (used to emit webhooks). */ onStatus?: (e: { workspaceId: string; sourceId: string; status: "ready" | "failed"; error?: string }) => Promise<void> | void }
 export interface IngestResult { added: number; removed: number; unchanged: number; chars: number }
 
 type Status = "fetching" | "parsing" | "chunking" | "embedding" | "ready" | "failed";
@@ -101,11 +101,13 @@ export async function processSource(deps: PipelineDeps, workspaceId: string, sou
         lastIngestedAt: new Date(), nextCrawlAt: next, updatedAt: new Date(),
       }).where(eq(schema.sources.id, sourceId));
     });
+    await deps.onStatus?.({ workspaceId, sourceId, status: "ready" });
     return { added: fresh.length, removed: stale.length, unchanged: chunks.length - fresh.length, chars };
   } catch (e) {
     const msg = e instanceof AppError ? e.message : `Ingestion failed: ${(e as Error).message}`.slice(0, 300);
     const retryAt = src.recrawlInterval ? new Date(Date.now() + 3600_000) : null;
     await setStatus(db, workspaceId, sourceId, "failed", 0, { error: msg, nextCrawlAt: retryAt });
+    await deps.onStatus?.({ workspaceId, sourceId, status: "failed", error: msg });
     return null;
   }
 }

@@ -10,6 +10,6 @@
     "typecheck": "tsc -p .",
     "test": "vitest run --passWithNoTests"
   },
-  "dependencies": { "@agentbase/db": "workspace:*", "@agentbase/ingest": "workspace:*", "bullmq": "^5.34.2", "drizzle-orm": "^0.45.2", "ioredis": "^5.4.2" },
+  "dependencies": { "@agentbase/ai": "workspace:*", "@agentbase/core": "workspace:*", "@agentbase/db": "workspace:*", "@agentbase/ingest": "workspace:*", "bullmq": "^5.34.2", "drizzle-orm": "^0.45.2", "ioredis": "^5.4.2" },
   "devDependencies": { "@types/node": "^22.10.2", "tsup": "^8.3.5", "tsx": "^4.19.2", "typescript": "^5.7.2", "vitest": "^2.1.8" }
 }

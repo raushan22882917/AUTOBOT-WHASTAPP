@@ -37,7 +37,7 @@ async function setup(handoff: object = {}) {
   await call("POST", `${b}/agents/${aid}/sources`, { cookie, body: { type: "text", title: "KB", text: "Our support hours are nine to five on weekdays, and refunds take five business days." } });
   await Promise.all(pending.splice(0));
   const secret = (name: string, value: string) => call("POST", `${b}/secrets`, { cookie, body: { name, value } });
-  const channel = async (type: string, config: object) => { const r = await call("POST", `${b}/channels`, { cookie, body: { agent_id: aid, type, name: type, config } }); expect(r.status, JSON.stringify(r.json)).toBe(201); return { ...r.json, path: new URL(r.json.channel.webhook_url).pathname, token: r.json.channel.webhook_url.split("/").pop() as string }; };
+  const channel = async (type: string, config: object): Promise<Json> => { const r = await call("POST", `${b}/channels`, { cookie, body: { agent_id: aid, type, name: type, config } }); expect(r.status, JSON.stringify(r.json)).toBe(201); return { ...(r.json as Json), path: new URL(r.json.channel.webhook_url).pathname, token: r.json.channel.webhook_url.split("/").pop() as string }; };
   return { cookie, wid, aid, b, secret, channel };
 }
 

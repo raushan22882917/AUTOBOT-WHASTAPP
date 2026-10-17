@@ -1,7 +1,7 @@
 import { serve } from "@hono/node-server";
 import { Queue } from "bullmq";
 import { Redis } from "ioredis";
-import { createProcedureEngine, createToolRuntime, registryFromEnv } from "@agentbase/ai";
+import { createProcedureEngine, createToolRuntime, emitEvent, registryFromEnv } from "@agentbase/ai";
 import { parseMasterKey } from "@agentbase/core";
 import { embedderFromEnv } from "@agentbase/ingest";
 import { createDb } from "@agentbase/db";
@@ -18,12 +18,13 @@ const prod = process.env.NODE_ENV === "production";
 const { db, close } = createDb(need("DATABASE_URL"));
 const redis = new Redis(need("REDIS_URL"), { maxRetriesPerRequest: 2 });
 const masterKey = parseMasterKey(process.env.MASTER_KEY);
-const tools = createToolRuntime({ db, masterKey, rateLimit: async (key, limit, windowSec) => { const n = await redis.incr(`rl:${key}`); if (n === 1) await redis.expire(`rl:${key}`, windowSec); return n <= limit; } });
+const emit = async (event: string, wid: string, payload: Record<string, unknown>) => { await emitEvent(db, wid, event, payload); };
+const tools = createToolRuntime({ db, masterKey, emit, rateLimit: async (key, limit, windowSec) => { const n = await redis.incr(`rl:${key}`); if (n === 1) await redis.expire(`rl:${key}`, windowSec); return n <= limit; } });
 const queue = new Queue("ingest", { connection: new Redis(need("REDIS_URL"), { maxRetriesPerRequest: null }), defaultJobOptions: { attempts: 2, backoff: { type: "exponential", delay: 2000 }, removeOnComplete: 500, removeOnFail: 1000 } });
 const app = createApp({
-  db, redis, mailer: consoleMailer, embedder: embedderFromEnv(), providers: registryFromEnv(), tools, procedures: createProcedureEngine(db, tools),
+  db, redis, mailer: consoleMailer, embedder: embedderFromEnv(), providers: registryFromEnv(), emit, tools, procedures: createProcedureEngine(db, tools),
   jobs: { async enqueue(name, data) { await queue.add(name, data); } },
-  config: { webOrigin: process.env.WEB_ORIGIN ?? "http://localhost:3000", secureCookies: prod, apiKeyRatePerMin: 600, signingKey: need("SIGNING_KEY"), masterKey, publicUrl: process.env.PUBLIC_URL ?? `http://localhost:${process.env.API_PORT ?? 4000}` },
+  config: { webOrigin: process.env.WEB_ORIGIN ?? "http://localhost:3000", secureCookies: prod, apiKeyRatePerMin: 600, signingKey: need("SIGNING_KEY"), masterKey, stripe: process.env.STRIPE_SECRET_KEY && process.env.STRIPE_WEBHOOK_SECRET ? { secretKey: process.env.STRIPE_SECRET_KEY, webhookSecret: process.env.STRIPE_WEBHOOK_SECRET, prices: { standard: process.env.STRIPE_PRICE_STANDARD, pro: process.env.STRIPE_PRICE_PRO }, successUrl: `${process.env.WEB_ORIGIN ?? "http://localhost:3000"}/dashboard?billing=success`, cancelUrl: `${process.env.WEB_ORIGIN ?? "http://localhost:3000"}/dashboard?billing=cancel` } : undefined, publicUrl: process.env.PUBLIC_URL ?? `http://localhost:${process.env.API_PORT ?? 4000}` },
 });
 
 const server = serve({ fetch: app.fetch, port: Number(process.env.API_PORT ?? 4000) });

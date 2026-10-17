@@ -30,6 +30,8 @@ export interface Config {
   channelFetch?: import("@agentbase/ingest").SafeFetchOptions;
   /** Process channel webhooks inline (tests) instead of acknowledging first. */
   channelSync?: boolean;
+  stripe?: import("./platform.js").StripeConfig;
+  webhookFetch?: import("@agentbase/ingest").SafeFetchOptions;
   /** Public base URL of this API (used to build embed snippets). */
   publicUrl: string;
 }

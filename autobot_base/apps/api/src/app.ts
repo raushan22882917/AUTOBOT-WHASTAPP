@@ -12,6 +12,11 @@ import { registerInsightRoutes } from "./insights.js";
 import { registerActionRoutes } from "./actions.js";
 import { registerHelpdeskRoutes } from "./helpdesk.js";
 import { registerChannelRoutes } from "./channels/routes.js";
+import { registerPlatformRoutes } from "./platform.js";
+import { registerMcpRoutes } from "./mcp.js";
+import { registerOpenApiRoutes } from "./openapi.js";
+import { idempotency } from "./idempotency.js";
+import { emitEvent } from "@agentbase/ai";
 import { clientIp, parseBody, parseWith, type Env } from "./http.js";
 import {
   audit, authenticate, authorize, authRateLimit, clearSessionCookie, createSession, hashPassword,
@@ -71,7 +76,9 @@ export function createApp(deps: Deps) {
     }
   });
 
+  deps.emit ??= async (event, wid, payload) => { await emitEvent(deps.db, wid, event, payload); };
   app.use("/v1/*", authenticate(deps));
+  app.use("/v1/*", idempotency(deps.redis));
 
   // ---- Auth ----
   app.post("/v1/auth/signup", async (c) => {
@@ -404,6 +411,9 @@ export function createApp(deps: Deps) {
   registerActionRoutes(app, deps);
   registerHelpdeskRoutes(app, deps);
   registerChannelRoutes(app, deps);
+  registerPlatformRoutes(app, deps);
+  registerMcpRoutes(app, deps);
+  registerOpenApiRoutes(app, () => deps.config.publicUrl);
   registerPublicRoutes(app, deps);
 
   void requirePrincipal;

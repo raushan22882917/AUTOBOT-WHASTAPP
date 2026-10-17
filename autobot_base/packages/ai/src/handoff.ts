@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import type { AgentConfig } from "@agentbase/core";
 import { withTenant, type Db } from "@agentbase/db";
+import { emitEvent } from "./webhooks.js";
 
 export const HUMAN_REQUEST = /\b(human|real person|actual person|representative|live agent|customer service|speak (to|with) (a |an )?(person|someone|human|agent)|talk (to|with) (a |an )?(person|someone|human|agent)|connect me (to|with) (a |an )?(person|human|agent|someone))\b/i;
 
@@ -39,5 +40,8 @@ export async function escalateConversation(db: Db, ctx: EscalateCtx, reason: str
     const r = (await tx.execute(sql`INSERT INTO tickets (workspace_id, conversation_id, agent_id, reason, priority, sla_due_at)
       VALUES (${ctx.workspaceId}::uuid, ${ctx.conversationId}::uuid, ${ctx.agentId}::uuid, ${reason}, ${priority}, now() + make_interval(mins => ${slaMinutes})) RETURNING id`)) as unknown as { id: string }[];
     return { ticketId: r[0]!.id, created: true };
+  }).then(async (res) => {
+    if (res.created) await emitEvent(db, ctx.workspaceId, "handoff.requested", { conversation_id: ctx.conversationId, ticket_id: res.ticketId, reason }).catch(() => {});
+    return res;
   });
 }

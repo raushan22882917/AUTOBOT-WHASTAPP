@@ -33,6 +33,8 @@ export const AgentConfig = z.object({
   greeting: z.string().max(500).default("Hi! How can I help you today?"),
   suggestedQuestions: z.array(z.string().trim().min(1).max(200)).max(6).default([]),
   fallbackMessage: z.string().max(1000).default("I don't have enough information to answer that. Would you like me to connect you with a person?"),
+  /** Optional per-agent monthly credit ceiling (cost control). */
+  monthlyCreditCap: z.number().int().min(1).nullable().default(null),
   enableInteractiveUi: z.boolean().default(false),
   minSimilarity: z.number().min(0).max(1).default(0.2),
   avatarUrl: z.string().url().max(500).nullable().default(null),

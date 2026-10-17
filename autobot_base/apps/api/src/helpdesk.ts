@@ -60,6 +60,7 @@ export function registerHelpdeskRoutes(app: Hono<Env>, deps: Deps) {
       return u!;
     });
     if (!t) throw new AppError("not_found", "Ticket not found");
+    if (b.status === "resolved") await deps.emit?.("conversation.ended", wid, { conversation_id: t.conversationId, reason: "ticket_resolved" });
     pub("ws", wid, t.conversationId, { type: "ticket-updated", ticketId: id, status: t.status });
     return c.json({ ticket: t });
   });
@@ -119,6 +120,7 @@ export function registerHelpdeskRoutes(app: Hono<Env>, deps: Deps) {
       return true;
     });
     if (!ok) throw new AppError("conflict", "Conversation is not in human handling");
+    await deps.emit?.("conversation.ended", wid, { conversation_id: id, reason: "handback" });
     pub("conv", wid, id, { type: "handback" }); pub("ws", wid, id, { type: "ticket-updated", conversationId: id, status: "resolved" });
     await audit(deps, wid, p, "conversation.handback", id, {}, clientIp(c));
     return c.body(null, 204);

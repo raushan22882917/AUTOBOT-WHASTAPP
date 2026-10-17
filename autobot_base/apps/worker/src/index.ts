@@ -2,6 +2,8 @@ import { Queue, Worker } from "bullmq";
 import { Redis } from "ioredis";
 import { sql } from "drizzle-orm";
 import { createDb } from "@agentbase/db";
+import { emitEvent, runDueDeliveries } from "@agentbase/ai";
+import { parseMasterKey } from "@agentbase/core";
 import { embedderFromEnv, processSource } from "@agentbase/ingest";
 
 const need = (k: string) => { const v = process.env[k]; if (!v) throw new Error(`${k} is required`); return v; };
@@ -10,11 +12,12 @@ const log = (o: object) => console.log(JSON.stringify({ level: "info", ...o }));
 const connection = new Redis(need("REDIS_URL"), { maxRetriesPerRequest: null });
 const { db, close } = createDb(need("DATABASE_URL"), { max: 10 });
 const embedder = embedderFromEnv();
+const masterKey = parseMasterKey(process.env.MASTER_KEY);
 
 const ingest = new Worker<{ workspaceId: string; sourceId: string }>(
   "ingest",
   async (job) => {
-    const r = await processSource({ db, embedder }, job.data.workspaceId, job.data.sourceId);
+    const r = await processSource({ db, embedder, onStatus: (e) => emitEvent(db, e.workspaceId, "source.status_changed", { source_id: e.sourceId, status: e.status, error: e.error ?? null }).then(() => {}) }, job.data.workspaceId, job.data.sourceId);
     log({ msg: "ingest", source: job.data.sourceId, result: r ?? "failed" });
   },
   { connection, concurrency: 3 },
@@ -32,6 +35,8 @@ const sched = new Worker("system", async () => {
   if (due.length) log({ msg: "scheduled recrawls", count: due.length });
 }, { connection });
 sched.on("failed", (_j, err) => console.error(JSON.stringify({ level: "error", msg: "scheduler failed", err: err.message })));
+// Webhook delivery loop: claim + attempt due deliveries every few seconds (retries/backoff are persisted in the DB).
+const hookTimer = setInterval(() => { runDueDeliveries({ db, masterKey }).catch((e) => console.error(JSON.stringify({ level: "error", msg: "webhook tick failed", err: String(e) }))); }, 5000);
 await system.add("scan-due-sources", {}, { repeat: { every: 60_000 }, jobId: "scan-due-sources" });
 log({ msg: "worker started", embedder: embedder.name });
 
@@ -39,6 +44,7 @@ let stopping = false;
 async function shutdown() {
   if (stopping) return;
   stopping = true;
+  clearInterval(hookTimer);
   await Promise.allSettled([ingest.close(), sched.close()]); // waits for in-flight jobs
   await Promise.allSettled([ingestQueue.close(), system.close(), close()]);
   connection.disconnect();

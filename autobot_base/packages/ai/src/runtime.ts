@@ -58,11 +58,13 @@ export async function loadAgentConfig(db: Db, workspaceId: string, agentId: stri
   return { agent: a, config: AgentConfig.parse(merged) };
 }
 
-export async function monthCredits(db: Db, workspaceId: string): Promise<{ used: number; limit: number }> {
+/** Monthly credits: usage vs. the lower of the plan allowance and the workspace spend cap. */
+export async function monthCredits(db: Db, workspaceId: string, agentId?: string): Promise<{ used: number; limit: number; agentUsed: number }> {
   return withTenant(db, { workspaceId }, async (tx) => {
-    const [w] = await tx.select({ plan: schema.workspaces.plan }).from(schema.workspaces).where(eq(schema.workspaces.id, workspaceId));
-    const [u] = await tx.select({ n: sql<string>`coalesce(sum(credits), 0)` }).from(schema.usageEvents).where(sql`created_at >= date_trunc('month', now())`);
-    return { used: Number(u?.n ?? 0), limit: PLAN_LIMITS[(w?.plan ?? "free") as Plan].credits };
+    const [w] = await tx.select({ plan: schema.workspaces.plan, cap: schema.workspaces.spendCapCredits }).from(schema.workspaces).where(eq(schema.workspaces.id, workspaceId));
+    const [u] = await tx.select({ n: sql<string>`coalesce(sum(credits), 0)`, a: sql<string>`coalesce(sum(credits) filter (where agent_id = ${agentId ?? null}::uuid), 0)` }).from(schema.usageEvents).where(sql`created_at >= date_trunc('month', now())`);
+    const planLimit = PLAN_LIMITS[(w?.plan ?? "free") as Plan].credits;
+    return { used: Number(u?.n ?? 0), limit: w?.cap != null ? Math.min(planLimit, w.cap) : planLimit, agentUsed: Number(u?.a ?? 0) };
   });
 }
 
@@ -160,9 +162,13 @@ export async function* runTurn(deps: RuntimeDeps, input: RunInput): AsyncGenerat
   const model = MODELS[config.model as keyof typeof MODELS];
   const tier = model?.tier ?? "standard";
   const cost = CREDITS_PER_TURN[tier];
-  const credits = await monthCredits(db, ws);
+  const credits = await monthCredits(db, ws, agent.id);
   if (credits.used + cost > credits.limit) {
     yield emit({ type: "error", code: "credits_exhausted", message: "This workspace has used all of its message credits for the month." });
+    return;
+  }
+  if (config.monthlyCreditCap != null && credits.agentUsed + cost > config.monthlyCreditCap) {
+    yield emit({ type: "error", code: "credits_exhausted", message: "This agent has reached its monthly credit cap." });
     return;
   }
 
