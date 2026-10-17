@@ -1,45 +1,43 @@
 # Agentbase
 
-Multi-tenant platform for AI support/sales agents. **Status: Phase 1 (Foundation) complete; Phases 2-9 not started.**
+Multi-tenant platform for AI support and sales agents trained on your own content: knowledge ingestion, grounded answers with citations, actions, human handoff, embeddable widget, messaging/email/voice channels, analytics and a public API.
+
+**Status:** all nine planned phases are implemented and tested. See [docs/limitations.md](docs/limitations.md) for exactly what was *not* live-tested or not built.
 
 ## Layout
-- `apps/api` Hono API (auth, workspaces, members/invitations, API keys, agents CRUD, audit log)
-- `apps/web` Next.js shell (signup/login/workspace list only)
-- `apps/worker` BullMQ worker skeleton (heartbeat job, graceful shutdown)
-- `packages/core` roles/permissions, typed errors, token + API-key helpers
-- `packages/db` Postgres schema (SQL migrations are the source of truth), Drizzle mirror, `withTenant()`
-- `packages/sdk`, `packages/widget` placeholders
+| Path | |
+|---|---|
+| `apps/api` | Hono API: REST `/v1`, SSE chat, public widget API, channel webhooks, MCP, OpenAPI (`/openapi.json`) |
+| `apps/worker` | BullMQ worker: ingestion, re-crawl scheduler, webhook delivery, retention |
+| `apps/web` | Next.js marketing site + dashboard |
+| `packages/{core,db,ingest,ai,widget,sdk}` | shared libraries (see [docs/architecture.md](docs/architecture.md)) |
+| `sdks/python` | stdlib-only Python client |
+| `integrations/` | WordPress plugin, Shopify snippet |
+| `scripts/` | Dockerfile generator, backup/restore drill, load test |
 
 ## Run locally
 ```bash
-cp .env.example .env
+cp .env.example .env     # fill SIGNING_KEY and MASTER_KEY
 docker compose up -d postgres redis
 pnpm install
-pnpm db:migrate        # as owner; creates the restricted agentbase_app role
-pnpm --filter @agentbase/api dev
-pnpm --filter @agentbase/web dev
+pnpm db:migrate
+pnpm --filter @agentbase/widget build
+pnpm --filter @agentbase/api dev      # :4000
+pnpm --filter @agentbase/worker dev
+pnpm --filter @agentbase/web dev      # :3000
 ```
-Or everything: `docker compose up --build`.
+No LLM key is required: the built-in **demo** model answers extractively from your knowledge base. Add provider keys to use real models.
 
-## Tests
-`DATABASE_URL_OWNER` and `REDIS_URL` must point at a **disposable** Postgres (the suite drops the `public` schema) and Redis (`FLUSHDB`).
+## Test
+`DATABASE_URL_OWNER` and `REDIS_URL` must point at a **disposable** Postgres 16 + pgvector (the suite drops the `public` schema) and Redis (`FLUSHDB`).
 ```bash
 pnpm typecheck && pnpm lint && pnpm test && pnpm build
+(cd sdks/python && PYTHONPATH=. python3 -m unittest discover -s tests)
 ```
+Suites: unit (parsing, chunking, fusion, schema validation, permissions, crypto, PII), integration against real Postgres/Redis (API, tenant isolation, ingestion, runtime, actions, helpdesk, channels, platform, privacy), contract (OpenAPI ⇄ registered routes + response schemas), security (SSRF incl. rebinding/redirects, prompt-injection, XSS corpus, authz, rate limits, idempotency, signatures), provider wire-format fixtures.
 
-## Security model (Phase 1)
-- **Tenant isolation:** every tenant table has `workspace_id` + Postgres RLS keyed on transaction-local `app.workspace_id`/`app.user_id`. The app connects as `agentbase_app` (no superuser, no BYPASSRLS); with no context it sees zero rows. Cross-tenant operations (workspace creation, invitation accept, API-key lookup) are narrow `SECURITY DEFINER` functions. Non-members receive 404, not 403.
-- **Passwords:** Argon2id. Login is rate limited per IP+email, with uniform error and dummy-hash timing for unknown emails.
-- **Sessions:** random 256-bit token, stored as SHA-256, HttpOnly + SameSite=Lax cookie; cookie-authenticated writes must carry `Origin == WEB_ORIGIN` (CSRF). Password reset revokes all sessions.
-- **API keys:** `ab_live_<prefix>_<secret>`, hashed at rest, shown once, scoped (cannot exceed creator's role, cannot mint keys), revocable, `last_used_at`, per-key rate limit with `X-RateLimit-*`.
-- **Audit log:** append-only for the app role (no UPDATE/DELETE grants).
+## Docs
+[Architecture](docs/architecture.md) · [Security model](docs/security-model.md) · [Runbook](docs/runbook.md) · [Self-hosting](docs/self-hosting.md) · [SLOs](docs/slos.md) · [Sub-processors](docs/subprocessors.md) · [Limitations](docs/limitations.md) · [Zapier/Make](docs/zapier-make.md)
 
-## Known limitations / not done in Phase 1
-- Not implemented: magic link, Google OAuth, TOTP 2FA, SSO, email-verification gating, session listing UI, OpenAPI spec, idempotency keys, Playwright E2E, Helm/Railway config, OpenTelemetry/Sentry, KMS/vault.
-- Signup returns 409 for an existing email (account enumeration trade-off; mitigated by rate limit).
-- Web CSP allows `'unsafe-inline'` scripts (Next bootstrap); nonce CSP planned.
-- Mail transport is console-only; a real SMTP/Resend transport is required before production (in production the console mailer logs only recipient and subject, so email verification and password reset do not work until a real transport exists).
-- `packages/db/src/schema.ts` mirrors the SQL by hand; `db.test.ts` checks columns exist but not types.
-
-## Railway deployment
-Project `agentbase` (production): `pgvector` (image `pgvector/pgvector:pg16` + volume), `Redis`, `api`, `worker`, `web`. Each app service builds `Dockerfile.<svc>`, generated by `scripts/gen-dockerfiles.sh` (re-run it after editing `Dockerfile`) via `RAILWAY_DOCKERFILE_PATH`. The API runs migrations as its pre-deploy command, and the web service proxies `/api/*` to the API over the private network (the API has no public domain).
+## Deployment
+Railway: see [docs/self-hosting.md](docs/self-hosting.md). `scripts/gen-dockerfiles.sh` regenerates the per-service Dockerfiles.

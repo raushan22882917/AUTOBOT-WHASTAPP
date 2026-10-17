@@ -31,8 +31,11 @@ services:
       DATABASE_URL: postgres://agentbase_app:agentbase_app@postgres:5432/agentbase
       REDIS_URL: redis://redis:6379
       API_PORT: "4000"
+      PORT: "4000"
       WEB_ORIGIN: http://localhost:3000
-      MAIL_TRANSPORT: console
+      PUBLIC_URL: http://localhost:4000
+      SIGNING_KEY: ${SIGNING_KEY:?set SIGNING_KEY in .env}
+      MASTER_KEY: ${MASTER_KEY:?set MASTER_KEY in .env}
     ports: ["4000:4000"]
     depends_on:
       migrate: { condition: service_completed_successfully }
@@ -42,6 +45,7 @@ services:
     environment:
       DATABASE_URL: postgres://agentbase_app:agentbase_app@postgres:5432/agentbase
       REDIS_URL: redis://redis:6379
+      MASTER_KEY: ${MASTER_KEY:?set MASTER_KEY in .env}
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }

@@ -24,10 +24,15 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @agentbase/widget build
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
       - run: pnpm build
       - run: pnpm audit
+      - name: Python SDK tests
+        run: cd sdks/python && PYTHONPATH=. python3 -m unittest discover -s tests
+      - name: Backup/restore drill
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-16 >/dev/null && ./scripts/backup-restore-drill.sh
       # Migration check: a fresh database migrates cleanly and re-running is a no-op.
       - run: pnpm db:migrate && pnpm db:migrate
