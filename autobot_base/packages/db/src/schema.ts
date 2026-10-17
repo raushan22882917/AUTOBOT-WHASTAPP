@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uuid, customType } from "drizzle-orm/pg-core";
+import { integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uuid, customType } from "drizzle-orm/pg-core";
 import { ROLES } from "@agentbase/core";
 
 // Mirrors migrations/*.sql (the SQL is the source of truth; schema.test.ts guards against drift).
@@ -37,6 +37,7 @@ export const workspaces = pgTable("workspaces", {
   id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
   name: text("name").notNull(),
   slug: text("slug").notNull().unique(),
+  plan: text("plan").notNull().default("free"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 export const members = pgTable(
@@ -90,4 +91,30 @@ export const auditLogs = pgTable("audit_logs", {
   metadata: jsonb("metadata").notNull().default({}),
   ip: text("ip"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const sources = pgTable("sources", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  workspaceId: uuid("workspace_id").notNull(),
+  agentId: uuid("agent_id").notNull(),
+  type: text("type").notNull(),
+  title: text("title").notNull(),
+  config: jsonb("config").notNull().default({}),
+  status: text("status").notNull().default("queued"),
+  progress: integer("progress").notNull().default(0),
+  error: text("error"),
+  charCount: integer("char_count").notNull().default(0),
+  chunkCount: integer("chunk_count").notNull().default(0),
+  recrawlInterval: text("recrawl_interval"),
+  nextCrawlAt: timestamp("next_crawl_at", { withTimezone: true }),
+  lastIngestedAt: timestamp("last_ingested_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+export const sourceFiles = pgTable("source_files", {
+  sourceId: uuid("source_id").primaryKey(),
+  workspaceId: uuid("workspace_id").notNull(),
+  filename: text("filename").notNull(),
+  mime: text("mime").notNull(),
+  bytes: customType<{ data: Buffer }>({ dataType: () => "bytea" })("bytes").notNull(),
 });

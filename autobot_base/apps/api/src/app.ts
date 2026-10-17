@@ -4,6 +4,7 @@ import { z } from "zod";
 import { AppError, PERMISSIONS, ROLES, can, canAssignRole, generateApiKey, randomToken, sha256, type Permission, type Role } from "@agentbase/core";
 import { schema, withTenant } from "@agentbase/db";
 import type { Deps } from "./deps.js";
+import { registerSourceRoutes } from "./sources.js";
 import { clientIp, parseBody, parseWith, type Env } from "./http.js";
 import {
   audit, authenticate, authorize, authRateLimit, clearSessionCookie, createSession, hashPassword,
@@ -348,6 +349,8 @@ export function createApp(deps: Deps) {
       tx.select().from(schema.auditLogs).orderBy(desc(schema.auditLogs.createdAt)).limit(100));
     return c.json({ data: rows });
   });
+
+  registerSourceRoutes(app, deps);
 
   void requirePrincipal;
   return app;

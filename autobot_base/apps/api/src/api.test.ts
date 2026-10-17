@@ -3,6 +3,7 @@ import { Redis } from "ioredis";
 import { createDb } from "@agentbase/db";
 import { appUrlFrom, resetDb } from "@agentbase/db/testing";
 import { createApp } from "./app.js";
+import { hashingEmbedder } from "@agentbase/ingest";
 import type { Mailer } from "./deps.js";
 
 const ORIGIN = "http://web.test";
@@ -10,7 +11,7 @@ const outbox: { to: string; text: string }[] = [];
 const mailer: Mailer = { async send(m) { outbox.push(m); } };
 const { db, close } = createDb(appUrlFrom(), { max: 5 });
 const redis = new Redis(process.env.REDIS_URL ?? "redis://localhost:6379");
-const app = createApp({ db, redis, mailer, config: { webOrigin: ORIGIN, secureCookies: false, apiKeyRatePerMin: 600 } });
+const app = createApp({ db, redis, mailer, jobs: { async enqueue() {} }, embedder: hashingEmbedder, config: { webOrigin: ORIGIN, secureCookies: false, apiKeyRatePerMin: 600 } });
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 async function call(method: string, path: string, opts: { body?: unknown; cookie?: string; key?: string; origin?: string | null } = {}) {

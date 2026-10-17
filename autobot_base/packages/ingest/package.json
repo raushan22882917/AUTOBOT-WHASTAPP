@@ -1,0 +1,17 @@
+{
+  "name": "@agentbase/ingest",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": { "typecheck": "tsc -p .", "test": "vitest run" },
+  "dependencies": {
+    "@agentbase/core": "workspace:*",
+    "@agentbase/db": "workspace:*",
+    "cheerio": "^1.0.0",
+    "drizzle-orm": "^0.45.2",
+    "mammoth": "^1.8.0",
+    "unpdf": "^0.12.1"
+  },
+  "devDependencies": { "@types/node": "^22.10.2", "typescript": "^5.7.2", "vitest": "^2.1.8" }
+}

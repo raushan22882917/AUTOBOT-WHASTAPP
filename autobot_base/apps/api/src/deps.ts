@@ -1,5 +1,6 @@
 import type { Redis } from "ioredis";
 import type { Db } from "@agentbase/db";
+import type { Embedder } from "@agentbase/ingest";
 
 export interface Mailer {
   send(msg: { to: string; subject: string; text: string }): Promise<void>;
@@ -20,7 +21,13 @@ export interface Config {
   apiKeyRatePerMin: number;
 }
 
+export interface Jobs {
+  enqueue(name: "ingest", data: { workspaceId: string; sourceId: string }): Promise<void>;
+}
+
 export interface Deps {
+  jobs: Jobs;
+  embedder: Embedder;
   db: Db;
   redis: Redis;
   mailer: Mailer;

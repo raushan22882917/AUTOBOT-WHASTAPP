@@ -1,36 +1,46 @@
 import { Queue, Worker } from "bullmq";
 import { Redis } from "ioredis";
+import { sql } from "drizzle-orm";
+import { createDb } from "@agentbase/db";
+import { embedderFromEnv, processSource } from "@agentbase/ingest";
 
-// Phase 1 skeleton: proves queue wiring, retries/backoff, dead-letter retention and graceful shutdown.
-// Real processors (ingestion, etc.) arrive in Phase 2.
-const url = process.env.REDIS_URL;
-if (!url) throw new Error("REDIS_URL is required");
-const connection = new Redis(url, { maxRetriesPerRequest: null });
+const need = (k: string) => { const v = process.env[k]; if (!v) throw new Error(`${k} is required`); return v; };
+const log = (o: object) => console.log(JSON.stringify({ level: "info", ...o }));
 
-export const QUEUES = { system: "system" } as const;
+const connection = new Redis(need("REDIS_URL"), { maxRetriesPerRequest: null });
+const { db, close } = createDb(need("DATABASE_URL"), { max: 10 });
+const embedder = embedderFromEnv();
 
-const worker = new Worker(
-  QUEUES.system,
+const ingest = new Worker<{ workspaceId: string; sourceId: string }>(
+  "ingest",
   async (job) => {
-    console.log(JSON.stringify({ level: "info", msg: "job", id: job.id, name: job.name }));
+    const r = await processSource({ db, embedder }, job.data.workspaceId, job.data.sourceId);
+    log({ msg: "ingest", source: job.data.sourceId, result: r ?? "failed" });
   },
-  { connection, concurrency: 5 },
+  { connection, concurrency: 3 },
 );
-worker.on("failed", (job, err) => console.error(JSON.stringify({ level: "error", msg: "job failed", id: job?.id, err: err.message })));
+ingest.on("failed", (job, err) => console.error(JSON.stringify({ level: "error", msg: "ingest job failed", id: job?.id, err: err.message })));
 
-const queue = new Queue(QUEUES.system, {
-  connection,
-  defaultJobOptions: { attempts: 5, backoff: { type: "exponential", delay: 1000 }, removeOnComplete: 1000, removeOnFail: false },
-});
-await queue.add("heartbeat", {}, { repeat: { every: 60_000 }, jobId: "heartbeat" });
-console.log(JSON.stringify({ level: "info", msg: "worker started" }));
+// Scheduler: every minute enqueue sources whose scheduled re-crawl is due (change detection is in processSource).
+const ingestQueue = new Queue("ingest", { connection, defaultJobOptions: { attempts: 2, backoff: { type: "exponential", delay: 2000 }, removeOnComplete: 500, removeOnFail: 1000 } });
+const system = new Queue("system", { connection });
+const sched = new Worker("system", async () => {
+  const due = (await db.execute(sql`SELECT source_id, ws_id FROM due_sources(50)`)) as unknown as { source_id: string; ws_id: string }[];
+  for (const d of due) {
+    await ingestQueue.add("ingest", { workspaceId: d.ws_id, sourceId: d.source_id }, { jobId: `recrawl-${d.source_id}-${Math.floor(Date.now() / 60000)}` });
+  }
+  if (due.length) log({ msg: "scheduled recrawls", count: due.length });
+}, { connection });
+sched.on("failed", (_j, err) => console.error(JSON.stringify({ level: "error", msg: "scheduler failed", err: err.message })));
+await system.add("scan-due-sources", {}, { repeat: { every: 60_000 }, jobId: "scan-due-sources" });
+log({ msg: "worker started", embedder: embedder.name });
 
 let stopping = false;
 async function shutdown() {
   if (stopping) return;
   stopping = true;
-  await worker.close(); // waits for in-flight jobs
-  await queue.close();
+  await Promise.allSettled([ingest.close(), sched.close()]); // waits for in-flight jobs
+  await Promise.allSettled([ingestQueue.close(), system.close(), close()]);
   connection.disconnect();
   process.exit(0);
 }

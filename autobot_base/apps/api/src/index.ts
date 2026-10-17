@@ -1,5 +1,7 @@
 import { serve } from "@hono/node-server";
+import { Queue } from "bullmq";
 import { Redis } from "ioredis";
+import { embedderFromEnv } from "@agentbase/ingest";
 import { createDb } from "@agentbase/db";
 import { createApp } from "./app.js";
 import { consoleMailer } from "./deps.js";
@@ -13,8 +15,10 @@ const prod = process.env.NODE_ENV === "production";
 
 const { db, close } = createDb(need("DATABASE_URL"));
 const redis = new Redis(need("REDIS_URL"), { maxRetriesPerRequest: 2 });
+const queue = new Queue("ingest", { connection: new Redis(need("REDIS_URL"), { maxRetriesPerRequest: null }), defaultJobOptions: { attempts: 2, backoff: { type: "exponential", delay: 2000 }, removeOnComplete: 500, removeOnFail: 1000 } });
 const app = createApp({
-  db, redis, mailer: consoleMailer,
+  db, redis, mailer: consoleMailer, embedder: embedderFromEnv(),
+  jobs: { async enqueue(name, data) { await queue.add(name, data); } },
   config: { webOrigin: process.env.WEB_ORIGIN ?? "http://localhost:3000", secureCookies: prod, apiKeyRatePerMin: 600 },
 });
 
@@ -26,7 +30,7 @@ async function shutdown() {
   if (stopping) return;
   stopping = true;
   server.close();
-  await Promise.allSettled([close(), redis.quit()]);
+  await Promise.allSettled([close(), redis.quit(), queue.close()]);
   process.exit(0);
 }
 process.on("SIGTERM", shutdown);
