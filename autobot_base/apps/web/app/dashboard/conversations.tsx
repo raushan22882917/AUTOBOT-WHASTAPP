@@ -22,9 +22,9 @@ export function Conversations({ ws }: { ws: Workspace }) {
       </form>
       <Err m={list.error} />
       <div className="inbox">
-        <Panel pad={false}>{!list.data ? <Loading /> : list.data.data.length === 0 ? <Empty>No conversations match.</Empty> : list.data.data.map((c) => (
+        <Panel pad={false}>{!list.data ? <Loading /> : list.data.data.length === 0 ? <Empty icon="inbox">No conversations match.</Empty> : list.data.data.map((c) => (
           <div key={c.id} className={`tk${sel === c.id ? " on" : ""}`} onClick={() => setSel(c.id)} role="button" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && setSel(c.id)}><div>{c.title ?? "Conversation"}</div><div className="meta"><Pill>{c.channel}</Pill><Pill tone={c.status === "handoff" ? "warn" : c.status === "closed" ? undefined : "ok"}>{c.status}</Pill><span>{ago(c.updatedAt)}</span></div></div>))}</Panel>
-        {sel ? <Thread key={sel} ws={ws} id={sel} work={work} /> : <Panel><Empty>Select a conversation.</Empty></Panel>}
+        {sel ? <Thread key={sel} ws={ws} id={sel} work={work} /> : <Panel><Empty icon="inbox">Select a conversation.</Empty></Panel>}
       </div>
     </>
   );

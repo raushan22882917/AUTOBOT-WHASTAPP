@@ -35,14 +35,14 @@ export function Inbox({ ws, meId }: { ws: Workspace; meId: string }) {
       <div className="tabs">{(["open", "mine", "none", "overdue", "resolved"] as const).map((f) => <button key={f} aria-selected={filter === f} onClick={() => { setFilter(f); setSel(null); }}>{{ open: "Open", mine: "Mine", none: "Unassigned", overdue: "Overdue", resolved: "Resolved" }[f]}</button>)}</div>
       <div className="inbox">
         <Panel pad={false} title={`${list.data?.data.length ?? 0} tickets`}>
-          {!list.data ? <Loading /> : list.data.data.length === 0 ? <Empty>Nothing here. 🎉</Empty> : list.data.data.map((t) => (
+          {!list.data ? <Loading /> : list.data.data.length === 0 ? <Empty icon="inbox">Nothing here. 🎉</Empty> : list.data.data.map((t) => (
             <div key={t.id} className={`tk${sel === t.id ? " on" : ""}`} onClick={() => setSel(t.id)} role="button" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && setSel(t.id)}>
               <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><span><span className={`dot ${t.overdue ? "bad" : t.status === "open" ? "warn" : "ok"}`} /> {t.title ?? "Conversation"}</span><small>{ago(t.created_at)}</small></div>
               <small>{t.reason} · {t.channel} · {t.agent_name}</small><small>{t.last_message?.slice(0, 80)}</small>
               <div className="meta"><Pill>{t.priority}</Pill>{t.assignee_email ? <Pill>{t.assignee_email}</Pill> : <Pill tone="warn">unassigned</Pill>}{t.overdue && <Pill tone="bad">SLA overdue</Pill>}</div>
             </div>))}
         </Panel>
-        {sel ? <TicketPane key={sel} ws={ws} id={sel} meId={meId} work={work} onChanged={() => void list.reload()} /> : <Panel><Empty>Select a ticket.</Empty></Panel>}
+        {sel ? <TicketPane key={sel} ws={ws} id={sel} meId={meId} work={work} onChanged={() => void list.reload()} /> : <Panel><Empty icon="inbox">Select a ticket.</Empty></Panel>}
       </div>
     </>
   );
@@ -81,7 +81,7 @@ function TicketPane({ ws, id, meId, work, onChanged }: { ws: Workspace; id: stri
       <Err m={err} />
       {summary && <Panel title="Summary (Backstage)"><pre className="code" style={{ whiteSpace: "pre-wrap" }}>{summary}</pre></Panel>}
       <Panel title="Internal notes" pad={false}>
-        {d.data.notes.length === 0 ? <Empty>No notes. Notes are never shown to the customer.</Empty> : <div className="list">{d.data.notes.map((n) => <div key={n.id}><div style={{ whiteSpace: "pre-wrap" }}>{n.body}<small>{when(n.createdAt)}</small></div></div>)}</div>}
+        {d.data.notes.length === 0 ? <Empty icon="inbox">No notes. Notes are never shown to the customer.</Empty> : <div className="list">{d.data.notes.map((n) => <div key={n.id}><div style={{ whiteSpace: "pre-wrap" }}>{n.body}<small>{when(n.createdAt)}</small></div></div>)}</div>}
         {work && <form className="panel-b form-row" onSubmit={(e) => { e.preventDefault(); void act(async () => { await api("POST", `${base}/tickets/${id}/notes`, { body: note }); setNote(""); }); }}><input className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add an internal note" /><button className="btn btn-ghost" disabled={!note.trim()}>Add</button></form>}
       </Panel>
     </div>

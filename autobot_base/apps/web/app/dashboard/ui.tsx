@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Icon } from "../_components/icons";
 
 export function useAsync<T>(fn: () => Promise<T>, deps: unknown[], pollMs?: number | ((d: T | null) => number | null)) {
   const [data, setData] = useState<T | null>(null);
@@ -26,8 +27,12 @@ export const ago = (d: string | Date | null | undefined) => { if (!d) return "â€
 export const when = (d: string | Date) => new Date(d).toLocaleString();
 
 export const Err = ({ m }: { m: string | null }) => (m ? <p role="alert" className="err" style={{ margin: "10px 0" }}>{m}</p> : null);
-export const Empty = ({ children }: { children: ReactNode }) => <div className="empty">{children}</div>;
-export const Loading = () => <div className="empty">Loadingâ€¦</div>;
+export const Empty = ({ children, icon = "sparkle" }: { children: ReactNode; icon?: string }) => <div className="empty"><div className="ei"><Icon name={icon} size={20} /></div>{children}</div>;
+export const Loading = () => (
+  <div className="panel-b" style={{ display: "grid", gap: 12 }} aria-busy="true" aria-label="Loading">
+    <div className="sk" style={{ height: 14, width: "42%" }} /><div className="sk" style={{ height: 14, width: "78%" }} /><div className="sk" style={{ height: 14, width: "64%" }} />
+  </div>
+);
 export const Pill = ({ children, tone }: { children: ReactNode; tone?: "ok" | "bad" | "warn" }) => <span className="pill" style={tone === "ok" ? { color: "var(--ok)", borderColor: "rgba(52,211,153,.35)" } : tone === "bad" ? { color: "var(--danger)", borderColor: "rgba(255,101,104,.4)" } : tone === "warn" ? { color: "#f59e0b", borderColor: "rgba(245,158,11,.4)" } : undefined}>{children}</span>;
 
 export function Panel({ title, actions, children, pad = true }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; pad?: boolean }) {

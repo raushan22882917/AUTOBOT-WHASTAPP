@@ -4,10 +4,11 @@ import { api, canWriteAgents, type Agent, type Workspace } from "./api";
 import { ActionsTab, ProceduresTab } from "./actions";
 import { ConfigTab, EmbedTab, EvalsTab } from "./agent-config";
 import { Knowledge } from "./knowledge";
+import { Onboarding } from "./onboarding";
 import { Playground } from "./playground";
 import { Empty, Err, Loading, PageHead, Panel, Pill, Tabs, ago, useAsync } from "./ui";
 
-export function AgentsList({ ws, open }: { ws: Workspace; open: (id: string) => void }) {
+export function AgentsList({ ws, open, go }: { ws: Workspace; open: (id: string) => void; go: (p: string) => void }) {
   const write = canWriteAgents(ws.role); const base = `/workspaces/${ws.id}/agents`;
   const { data, error, reload } = useAsync(() => api<{ data: Agent[] }>("GET", `${base}?limit=100`), [base]);
   const [err, setErr] = useState<string | null>(null);
@@ -18,11 +19,12 @@ export function AgentsList({ ws, open }: { ws: Workspace; open: (id: string) => 
   return (
     <>
       <PageHead title="Agents" sub={`Build and test the agents in ${ws.name}.`} />
+      {data && <Onboarding ws={ws} agents={data.data} go={go} />}
       {write && <Panel title="New agent"><form onSubmit={create} className="stack"><input className="input" name="name" placeholder="Name, e.g. Support agent" required maxLength={100} /><textarea className="input" name="instructions" placeholder="Instructions (optional): how should this agent behave?" /><div><button className="btn btn-primary">Create agent</button></div></form></Panel>}
       <Err m={err ?? error} />
       <div style={{ height: 16 }} />
       <Panel title="All agents" pad={false}>
-        {!data ? <Loading /> : data.data.length === 0 ? <Empty>No agents yet. Create your first one above.</Empty> : <div className="list">{data.data.map((a) => (
+        {!data ? <Loading /> : data.data.length === 0 ? <Empty icon="agents">No agents yet. Create your first one above.</Empty> : <div className="list">{data.data.map((a) => (
           <div key={a.id} style={{ cursor: "pointer" }} onClick={() => open(a.id)}><div>{a.name} <Pill>v{a.version}</Pill> <Pill>{String(a.config.model ?? "demo-extractive")}</Pill><small>Updated {ago(a.updatedAt)}</small></div>
             {write && <button className="btn btn-danger btn-sm" onClick={async (e) => { e.stopPropagation(); if (confirm(`Delete “${a.name}” and all its sources?`)) { await api("DELETE", `${base}/${a.id}`); void reload(); } }}>Delete</button>}</div>))}</div>}
       </Panel>

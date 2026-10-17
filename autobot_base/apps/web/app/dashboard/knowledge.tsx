@@ -1,6 +1,7 @@
 "use client";
 import { useState, type FormEvent } from "react";
 import { api, canWriteAgents, type Agent, type Workspace } from "./api";
+import { useToast } from "./toast";
 import { Empty, Err, Loading, Panel, Pill, ago, useAsync } from "./ui";
 
 interface Source { id: string; type: string; title: string; status: string; progress: number; error: string | null; charCount: number; chunkCount: number; recrawlInterval: string | null; lastIngestedAt: string | null }
@@ -9,7 +10,7 @@ const tone = (s: string) => (s === "ready" ? "ok" : s === "failed" ? "bad" : "wa
 export function Knowledge({ ws, agent }: { ws: Workspace; agent: Agent }) {
   const write = canWriteAgents(ws.role); const base = `/workspaces/${ws.id}/agents/${agent.id}`;
   const { data, error, reload } = useAsync(() => api<{ data: Source[] }>("GET", `${base}/sources`), [base], (d) => (d?.data.some((s) => s.status !== "ready" && s.status !== "failed") ? 2500 : null));
-  const [kind, setKind] = useState<"text" | "qa" | "url" | "crawl" | "file">("text"); const [err, setErr] = useState<string | null>(null); const [busy, setBusy] = useState(false);
+  const toast = useToast(); const [kind, setKind] = useState<"text" | "qa" | "url" | "crawl" | "file">("text"); const [err, setErr] = useState<string | null>(null); const [busy, setBusy] = useState(false);
   const [q, setQ] = useState(""); const [hits, setHits] = useState<{ no_match: boolean; chunks: { source_title: string; content: string; score: number; similarity: number | null }[] } | null>(null);
 
   async function add(e: FormEvent<HTMLFormElement>) {
@@ -23,7 +24,7 @@ export function Knowledge({ ws, agent }: { ws: Workspace; agent: Agent }) {
         if (!pairs.length) throw new Error("Add at least one Q/A pair (question line, then answer lines; blank line between pairs)");
         await api("POST", `${base}/sources`, { type: "qa", title: String(f.get("title")) || "Q&A", pairs });
       } else await api("POST", `${base}/sources`, { type: kind, url: String(f.get("url")), title: String(f.get("title") || "") || undefined, ...(kind === "crawl" ? { maxPages: Number(f.get("maxPages") || 25), maxDepth: Number(f.get("maxDepth") || 2) } : {}), recrawl: f.get("recrawl") || undefined });
-      form.reset(); await reload();
+      form.reset(); toast.ok("Source added. Ingestion started."); await reload();
     } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
   }
   async function search(e: FormEvent) { e.preventDefault(); setErr(null); try { setHits(await api("POST", `${base}/search`, { query: q })); } catch (x) { setErr((x as Error).message); } }
@@ -48,7 +49,7 @@ export function Knowledge({ ws, agent }: { ws: Workspace; agent: Agent }) {
       )}
       <Err m={err ?? error} />
       <Panel title="Sources" pad={false}>
-        {!data ? <Loading /> : data.data.length === 0 ? <Empty>No sources yet. Add one above to ground your agent.</Empty> : (
+        {!data ? <Loading /> : data.data.length === 0 ? <Empty icon="book">No sources yet. Add one above to ground your agent.</Empty> : (
           <div className="list">{data.data.map((s) => (
             <div key={s.id}>
               <div><div>{s.title} <Pill>{s.type}</Pill> <Pill tone={tone(s.status)}>{s.status}{s.status !== "ready" && s.status !== "failed" ? ` ${s.progress}%` : ""}</Pill> {s.recrawlInterval && <Pill>{s.recrawlInterval}</Pill>}</div>

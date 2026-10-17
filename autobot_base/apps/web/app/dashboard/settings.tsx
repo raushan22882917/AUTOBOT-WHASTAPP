@@ -1,6 +1,7 @@
 "use client";
 import { useState, type FormEvent } from "react";
 import { api, canWorkInbox, isAdmin, ROLES, SCOPES, type Workspace } from "./api";
+import { useToast } from "./toast";
 import { CopyBtn, Empty, Err, Loading, PageHead, Panel, Pill, Tabs, ago, useAsync, when, fmtPct } from "./ui";
 
 type Tab = "keys" | "members" | "webhooks" | "secrets" | "billing" | "privacy" | "security" | "audit" | "leads";
@@ -84,7 +85,7 @@ function Billing({ ws }: { ws: Workspace }) {
   const u = useAsync(() => api<{ month: { credits: number; input_tokens: number; output_tokens: number; turns: number } }>("GET", `${base}/usage`), [base]);
   const det = useAsync(() => (admin ? api<{ legal_name: string | null; gstin: string | null; address: string | null; state_code: string | null; states: Record<string, string> }>("GET", `${base}/billing/details`) : Promise.resolve(null)), [base]);
   const inv = useAsync(() => (admin ? api<{ data: { id: string; number: string; description: string; total: string; created_at: string }[] }>("GET", `${base}/billing/invoices`) : Promise.resolve(null)), [base]);
-  const [err, setErr] = useState<string | null>(null); const [msg, setMsg] = useState<string | null>(null);
+  const toast = useToast(); const [err, setErr] = useState<string | null>(null); const [msg, setMsg] = useState<string | null>(null);
   if (!b.data) return <Loading />;
   const d = b.data; const pct = Math.min(100, Math.round((d.credits.used / Math.max(1, d.credits.limit)) * 100));
   const pay = async (path: string, body: object) => { setErr(null); try { window.location.href = (await api<{ url: string }>("POST", `${base}/billing/razorpay/${path}`, body)).url; } catch (x) { setErr((x as Error).message); } };
@@ -97,7 +98,7 @@ function Billing({ ws }: { ws: Workspace }) {
       <p className="hint" style={{ marginTop: 8 }}>{d.credits.used.toLocaleString("en-IN")} of {d.credits.limit.toLocaleString("en-IN")} credits used this month{d.credits_purchased ? ` (includes ${d.credits_purchased.toLocaleString("en-IN")} purchased, non-expiring)` : ""}. Chat stops at the limit; you get a warning at 80%.</p>
     </Panel>
     {admin && <Panel title="GST billing details">
-      <form className="stack" onSubmit={async (e) => { e.preventDefault(); setErr(null); setMsg(null); const f = new FormData(e.currentTarget); try { await api("PATCH", `${base}/billing/details`, { legal_name: f.get("legal"), gstin: String(f.get("gstin") || ""), address: f.get("address"), ...(f.get("gstin") ? {} : { state_code: f.get("state") }) }); setMsg("Billing details saved"); void det.reload(); } catch (x) { setErr((x as Error).message); } }}>
+      <form className="stack" onSubmit={async (e) => { e.preventDefault(); setErr(null); setMsg(null); const f = new FormData(e.currentTarget); try { await api("PATCH", `${base}/billing/details`, { legal_name: f.get("legal"), gstin: String(f.get("gstin") || ""), address: f.get("address"), ...(f.get("gstin") ? {} : { state_code: f.get("state") }) }); setMsg("Billing details saved"); toast.ok("Billing details saved"); void det.reload(); } catch (x) { setErr((x as Error).message); } }}>
         <div className="grid2"><label className="field">Legal / business name<input className="input" name="legal" defaultValue={det.data?.legal_name ?? ""} required /></label><label className="field">GSTIN (optional)<input className="input" name="gstin" defaultValue={det.data?.gstin ?? ""} placeholder="27AAPFU0939F1ZV" pattern="[0-9A-Za-z]{15}" /></label></div>
         <label className="field">Billing address<textarea className="input" name="address" defaultValue={det.data?.address ?? ""} required style={{ minHeight: 70 }} /></label>
         <label className="field">State (needed if you have no GSTIN)<select className="input" name="state" defaultValue={det.data?.state_code ?? ""}><option value="">Select state…</option>{Object.entries(det.data?.states ?? {}).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>

@@ -1,6 +1,7 @@
 "use client";
 import { useState, type FormEvent } from "react";
 import { api, canWriteAgents, isAdmin, type Agent, type Workspace } from "./api";
+import { useToast } from "./toast";
 import { Empty, Err, Loading, Panel, Pill, CopyBtn, lines, when, useAsync } from "./ui";
 
 const TONES = ["friendly", "professional", "concise", "playful"];
@@ -9,7 +10,7 @@ export function ConfigTab({ ws, agent, onSaved }: { ws: Workspace; agent: Agent;
   const write = canWriteAgents(ws.role); const base = `/workspaces/${ws.id}/agents/${agent.id}`; const c = agent.config;
   const models = useAsync(() => api<{ data: { id: string; label: string }[] }>("GET", "/models"), []);
   const versions = useAsync(() => api<{ data: { version: number; note: string | null; createdAt: string; name: string }[] }>("GET", `${base}/versions`), [base, agent.version]);
-  const [err, setErr] = useState<string | null>(null); const [ok, setOk] = useState(false); const [busy, setBusy] = useState(false);
+  const toast = useToast(); const [err, setErr] = useState<string | null>(null); const [ok, setOk] = useState(false); const [busy, setBusy] = useState(false);
 
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault(); setErr(null); setOk(false); setBusy(true);
@@ -27,8 +28,8 @@ export function ConfigTab({ ws, agent, onSaved }: { ws: Workspace; agent: Agent;
           allowedOrigins: lines(String(f.get("origins"))),
         },
       });
-      setOk(true); onSaved();
-    } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
+      setOk(true); toast.ok("Saved as a new version"); onSaved();
+    } catch (x) { setErr((x as Error).message); toast.bad((x as Error).message); } finally { setBusy(false); }
   }
   const h = c.handoff ?? {}; const t = c.theme ?? {};
   return (
