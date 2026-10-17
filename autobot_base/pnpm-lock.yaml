@@ -38,6 +38,9 @@ importers:
       '@agentbase/ingest':
         specifier: workspace:*
         version: link:../../packages/ingest
+      '@agentbase/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
       '@hono/node-server':
         specifier: ^1.13.7
         version: 1.19.17(hono@4.13.13)

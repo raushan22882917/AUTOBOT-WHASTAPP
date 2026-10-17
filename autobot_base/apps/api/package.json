@@ -20,6 +20,7 @@
     "bullmq": "^5.34.2",
     "ajv": "^8.17.1",
     "ajv-formats": "^3.0.1",
+    "@agentbase/sdk": "workspace:*",
     "drizzle-orm": "^0.45.2",
     "hono": "^4.6.14",
     "ioredis": "^5.4.2",
