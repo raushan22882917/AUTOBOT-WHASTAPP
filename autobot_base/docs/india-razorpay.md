@@ -4,7 +4,8 @@
 1. In the Razorpay dashboard create two **Plans** (monthly): Standard and Pro. Set each plan's amount to the **GST-inclusive** price (list price ×1.18; defaults: Standard ₹3,999 → ₹4,718.82, Pro ₹11,999 → ₹14,158.82). Prices live in `packages/core/src/india.ts` (`PLAN_PRICES_INR`, `CREDIT_PACKS`); edit them to your commercial terms and keep the Razorpay plan amounts in sync.
 2. Create a **webhook** pointing to `https://YOUR-API/billing/razorpay-webhook`, with a secret, and subscribe to: `subscription.activated`, `subscription.charged`, `subscription.halted`, `subscription.pending`, `subscription.cancelled`, `subscription.completed`, `payment.failed`, `payment_link.paid`.
 3. Set on the **api** service: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `RAZORPAY_PLAN_STANDARD`, `RAZORPAY_PLAN_PRO`, and your seller details for invoices: `SELLER_NAME`, `SELLER_GSTIN`, `SELLER_STATE_CODE` (two digits, e.g. 29), `SELLER_ADDRESS`.
-4. Use test keys first (`rzp_test_…`) and Razorpay's test UPI/cards.
+4. **Live keys are inert by default**: with a `rzp_live_…` key the API stays disabled until you also set `RAZORPAY_ALLOW_LIVE=1`, so real payments cannot start before the webhook, plans and seller details exist.
+5. Use test keys first (`rzp_test_…`) and Razorpay's test UPI/cards.
 
 ## Flow
 - Settings → Billing: save **legal name, address, GSTIN or state** (GSTIN checksum is validated).
