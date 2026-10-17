@@ -6,6 +6,7 @@ export interface ParseInput { bytes: Buffer; mime?: string; filename?: string; u
 export interface Parsed { title: string; sections: Section[] }
 
 /** Strip control characters that could smuggle terminal/prompt tricks; keep \n and \t. */
+/* eslint-disable no-irregular-whitespace */
 export const cleanText = (s: string): string =>
   // eslint-disable-next-line no-control-regex
   s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F​-‏‪-‮⁦-⁩]/g, "").replace(/\r\n?/g, "\n").replace(/[ \t]+\n/g, "\n");

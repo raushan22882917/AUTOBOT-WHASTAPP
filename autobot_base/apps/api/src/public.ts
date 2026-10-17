@@ -38,9 +38,9 @@ async function resolveAgent(deps: Deps, key: string) {
 export function registerPublicRoutes(app: Hono<Env>, deps: Deps) {
   app.use("/public/*", cors({ origin: "*", allowHeaders: ["authorization", "content-type"], allowMethods: ["GET", "POST", "OPTIONS"], maxAge: 600 }));
 
-  app.get("/widget.js", (c) => { const f = widgetFile("widget.js"); if (!f) throw new AppError("not_found", "Widget not built"); return new Response(f, { headers: { "content-type": "application/javascript; charset=utf-8", "cache-control": "public, max-age=300", "access-control-allow-origin": "*" } }); });
-  app.get("/embed.js", (c) => { const f = widgetFile("embed.js"); if (!f) throw new AppError("not_found", "Widget not built"); return new Response(f, { headers: { "content-type": "application/javascript; charset=utf-8", "cache-control": "public, max-age=300" } }); });
-  app.get("/embed.css", (c) => { const f = widgetFile("embed.css"); if (!f) throw new AppError("not_found", "Widget not built"); return new Response(f, { headers: { "content-type": "text/css; charset=utf-8", "cache-control": "public, max-age=300" } }); });
+  app.get("/widget.js", () => { const f = widgetFile("widget.js"); if (!f) throw new AppError("not_found", "Widget not built"); return new Response(f, { headers: { "content-type": "application/javascript; charset=utf-8", "cache-control": "public, max-age=300", "access-control-allow-origin": "*" } }); });
+  app.get("/embed.js", () => { const f = widgetFile("embed.js"); if (!f) throw new AppError("not_found", "Widget not built"); return new Response(f, { headers: { "content-type": "application/javascript; charset=utf-8", "cache-control": "public, max-age=300" } }); });
+  app.get("/embed.css", () => { const f = widgetFile("embed.css"); if (!f) throw new AppError("not_found", "Widget not built"); return new Response(f, { headers: { "content-type": "text/css; charset=utf-8", "cache-control": "public, max-age=300" } }); });
 
   // The iframe document. frame-ancestors restricts which sites may embed it; no inline script/style.
   app.get("/embed/:key", async (c) => {

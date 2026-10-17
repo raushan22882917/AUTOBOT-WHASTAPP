@@ -69,9 +69,9 @@ export default function Home() {
           <div className="wrap">
             <div className="s-head"><div className="eyebrow">Capabilities</div><h2 className="h2">Your operating system for agents</h2></div>
             <div className="caps">
-              <div className="cap"><h3>Grounded answers <span className="pill">Roadmap</span></h3><p>Hybrid retrieval with citations and a no-good-match threshold that triggers fallback or handoff.</p></div>
-              <div className="cap"><h3>Custom actions <span className="pill">Roadmap</span></h3><p>Call your APIs with schema-validated arguments, encrypted secrets and human confirmation.</p></div>
-              <div className="cap"><h3>Human handoff <span className="pill">Roadmap</span></h3><p>Escalate by rule into a shared inbox, take over live chats and hand back to the agent.</p></div>
+              <div className="cap"><h3>Grounded answers <span className="pill ok">Live</span></h3><p>Hybrid retrieval with citations and a no-good-match threshold that triggers fallback or handoff.</p></div>
+              <div className="cap"><h3>Custom actions <span className="pill ok">Live</span></h3><p>Call your APIs with schema-validated arguments, encrypted secrets and human confirmation.</p></div>
+              <div className="cap"><h3>Human handoff <span className="pill ok">Live</span></h3><p>Escalate by rule into a shared inbox, take over live chats and hand back to the agent.</p></div>
               <div className="cap"><h3>Workspaces &amp; roles <span className="pill ok">Live</span></h3><p>Owner, admin, agent-editor, support-agent and viewer roles with invitations.</p></div>
               <div className="cap"><h3>Scoped API keys <span className="pill ok">Live</span></h3><p>Hashed at rest, least-privilege scopes, revocable, with per-key rate limits.</p></div>
               <div className="cap"><h3>Audit log <span className="pill ok">Live</span></h3><p>An append-only record of security-relevant activity for every workspace.</p></div>
@@ -93,10 +93,10 @@ export default function Home() {
 
         <section className="s" id="pricing">
           <div className="wrap">
-            <div className="s-head"><div className="eyebrow">Pricing</div><h2 className="h2">Simple pricing that scales with you</h2><p className="lead">Billing is not live yet. Create a workspace now; plan details will be confirmed before anything is charged.</p></div>
+            <div className="s-head"><div className="eyebrow">Pricing</div><h2 className="h2">Simple pricing that scales with you</h2><p className="lead">Start free. Message credits are metered per model tier with a hard stop and a warning at 80%. Paid plans are enabled per deployment through Stripe.</p></div>
             <div className="plans">
-              <div className="plan"><div><div className="eyebrow">Free</div><div className="price">$0</div><div className="per">to get started</div></div><ul><li>Workspaces and roles</li><li>API keys</li><li>Agents</li><li>Community support</li></ul><Link href="/signup" className="btn btn-ghost">Get started</Link></div>
-              <div className="plan hot"><div><div className="eyebrow">Pro</div><div className="price">Soon</div><div className="per">usage-based credits</div></div><ul><li>Everything in Free</li><li>Higher limits</li><li>All channels</li><li>Priority support</li></ul><Link href="/signup" className="btn btn-primary">Join the waitlist</Link></div>
+              <div className="plan"><div><div className="eyebrow">Free</div><div className="price">$0</div><div className="per">100 credits / month</div></div><ul><li>2 agents, 10 sources</li><li>Widget, API and MCP</li><li>Roles, audit log, webhooks</li><li>Community support</li></ul><Link href="/signup" className="btn btn-ghost">Get started</Link></div>
+              <div className="plan hot"><div><div className="eyebrow">Pro</div><div className="price">Usage</div><div className="per">20,000 credits / month</div></div><ul><li>25 agents, 250 sources</li><li>All channels (Slack, WhatsApp, email, voice…)</li><li>Helpdesk inbox with SLAs</li><li>Priority support</li></ul><Link href="/signup" className="btn btn-primary">Get started</Link></div>
               <div className="plan"><div><div className="eyebrow">Enterprise</div><div className="price">Custom</div><div className="per">tailored to your needs</div></div><ul><li>SSO / SAML</li><li>Custom retention</li><li>Dedicated support</li><li>HIPAA mode</li></ul><a href="mailto:hello@agentbase.dev" className="btn btn-ghost">Contact us</a></div>
             </div>
           </div>

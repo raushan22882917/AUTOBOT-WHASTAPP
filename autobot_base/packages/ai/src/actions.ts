@@ -100,7 +100,7 @@ export async function runHttpAction(deps: ActionDeps, ws: string, h: HttpActionC
   const secretValues = Object.values(secrets);
   try {
     // URL: args are percent-encoded; secrets (e.g. webhook URLs) are inserted verbatim.
-    const url = h.url.replace(PH, (m, ns: string, p: string) => (ns === "secret" ? interpolate(m, sc, false, true) : interpolate(m, sc, true, false)));
+    const url = h.url.replace(PH, (m, ns: string) => (ns === "secret" ? interpolate(m, sc, false, true) : interpolate(m, sc, true, false)));
     const headers: Record<string, string> = {};
     for (const [k, v] of Object.entries(h.headers ?? {})) headers[k] = interpolate(v, sc, false, true);
     if (h.auth?.type === "bearer") headers.authorization = `Bearer ${secrets[h.auth.secret]}`;

@@ -1,5 +1,5 @@
 import type { Hono } from "hono";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { AppError } from "@agentbase/core";
 import { completeText, escalateConversation, loadAgentConfig, retrieveForDraft } from "@agentbase/ai";

@@ -11,7 +11,7 @@ const base = location.origin;
 const LS = (k: string) => `ab:${KEY}:${k}`;
 const store = {
   get: (k: string) => { try { return localStorage.getItem(LS(k)); } catch { return null; } },
-  set: (k: string, v: string | null) => { try { v === null ? localStorage.removeItem(LS(k)) : localStorage.setItem(LS(k), v); } catch { /* storage unavailable */ } },
+  set: (k: string, v: string | null) => { try { if (v === null) localStorage.removeItem(LS(k)); else localStorage.setItem(LS(k), v); } catch { /* storage unavailable */ } },
 };
 
 let cfg: Config; let t: Strings; let session = store.get("session"); let visitor = store.get("visitor"); let conversationId: string | null = store.get("conv");
@@ -97,7 +97,7 @@ function parseSse(buf: string): { events: { type: string; data: Record<string, a
 
 const pendingClient = new Map<string, (r: unknown) => void>();
 async function handleStream(res: Response) {
-  const typing = note(t.typing, "typing"); let msg: ReturnType<typeof addMessage> | null = null; let text = ""; let cites: Citation[] = []; let handoff = false;
+  const typing = note(t.typing, "typing"); let msg: ReturnType<typeof addMessage> | null = null; let text = ""; const cites: Citation[] = []; let handoff = false;
   const reader = res.body!.getReader(); const dec = new TextDecoder(); let buf = "";
   try {
     for (;;) {

@@ -145,7 +145,7 @@ describe("retention, PII redaction and HIPAA mode", () => {
     expect(JSON.stringify(msgs)).not.toContain("jane.doe");
     // model-bound redaction: capture what a provider receives
     const seen: string[] = [];
-    const spy = createApp({ ...({} as never), db, redis, mailer: { async send() {} }, embedder: hashingEmbedder, jobs: { async enqueue() {} },
+    const spy = createApp({ db, redis, mailer: { async send() {} }, embedder: hashingEmbedder, jobs: { async enqueue() {} },
       providers: registryFromEnv({}, { "spy-model": { name: "spy", async *stream(req) { seen.push(JSON.stringify(req.messages)); yield { type: "text-delta", text: "ok" }; yield { type: "finish", reason: "stop" }; } } }),
       config: { webOrigin: ORIGIN, secureCookies: false, apiKeyRatePerMin: 600, signingKey: "test-signing-key-test-signing-key-123", masterKey: Buffer.alloc(32, 2), publicUrl: "http://api.test" } });
     await call("PATCH", `${t.b}/agents/${t.aid}`, { cookie: t.cookie, body: { config: { model: "spy-model" } } });

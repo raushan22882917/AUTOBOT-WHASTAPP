@@ -19,7 +19,6 @@ const ChatBody = z.object({
   draft_config: z.record(z.unknown()).optional(),
   metadata: z.record(z.unknown()).optional(),
 });
-const STATUS: Record<string, number> = { not_found: 404, credits_exhausted: 402, model_error: 502 };
 
 /** Collapses a turn into the JSON shape returned by non-streaming chat. */
 export async function collectTurn(events: AsyncIterable<TurnEvent>) {

@@ -75,6 +75,7 @@ describe("provider wire formats (fixtures, not live APIs)", () => {
     let n = 0;
     const midFail: LlmProvider = { name: "m", async *stream() { n++; yield { type: "text-delta", text: "a" }; throw new ProviderError("x", 503, true); } };
     await expect(collect(withRetry(midFail, { baseMs: 1 }).stream(req))).rejects.toThrow(); expect(n).toBe(1);
+    // eslint-disable-next-line require-yield
     const fatal: LlmProvider = { name: "x", async *stream() { throw new ProviderError("bad key", 401, false); } };
     await expect(collect(withRetry(fatal, { baseMs: 1 }).stream(req))).rejects.toThrow(/bad key/);
   });

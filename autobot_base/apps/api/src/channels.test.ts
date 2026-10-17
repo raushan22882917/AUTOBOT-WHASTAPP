@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 import { createHmac } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -13,10 +14,10 @@ const ORIGIN = "http://web.test"; const PUBLIC = "http://api.test";
 const { db, close } = createDb(appUrlFrom(), { max: 6 });
 const redis = new Redis(process.env.REDIS_URL ?? "redis://localhost:6379");
 const pending: Promise<unknown>[] = [];
-const out: { path: string; headers: Record<string, any>; body: any }[] = []; // eslint-disable-line @typescript-eslint/no-explicit-any
-const emitted: { event: string; payload: any }[] = []; // eslint-disable-line @typescript-eslint/no-explicit-any
+const out: { path: string; headers: Record<string, any>; body: any }[] = [];  
+const emitted: { event: string; payload: any }[] = [];  
 let srv: Server; let app: ReturnType<typeof createApp>;
-type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+type Json = Record<string, any>;  
 
 async function call(method: string, path: string, o: { body?: unknown; cookie?: string; raw?: string; headers?: Record<string, string> } = {}) {
   const headers: Record<string, string> = { "x-forwarded-for": "5.5.5.5", ...(o.raw === undefined ? { "content-type": "application/json" } : {}), ...(o.headers ?? {}) };

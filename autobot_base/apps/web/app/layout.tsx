@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { Metadata } from "next";
 import { GeistSans } from "geist/font/sans";
 import "./globals.css";
+import { Consent } from "./_components/consent";
 
 export const metadata: Metadata = {
   title: "Agentbase | AI agents trained on your own content",
@@ -14,6 +15,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body>
         <a className="skip" href="#main">Skip to content</a>
         {children}
+        <Consent />
       </body>
     </html>
   );

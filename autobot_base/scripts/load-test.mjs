@@ -1,3 +1,4 @@
+/* global performance, fetch */
 // Minimal load test (no dependencies): N concurrent workers hit an endpoint for D seconds and report latency percentiles.
 // Usage: node scripts/load-test.mjs <url> [concurrency=20] [seconds=10] [authorization-header-value]
 const [url, c = "20", d = "10", auth] = process.argv.slice(2);
@@ -6,7 +7,7 @@ const lat = []; let ok = 0, bad = 0; const end = Date.now() + Number(d) * 1000;
 async function worker() {
   while (Date.now() < end) {
     const t0 = performance.now();
-    try { const r = await fetch(url, { headers: auth ? { authorization: auth } : {} }); await r.arrayBuffer(); (r.status < 400 ? ok++ : bad++); } catch { bad++; }
+    try { const r = await fetch(url, { headers: auth ? { authorization: auth } : {} }); await r.arrayBuffer(); if (r.status < 400) ok++; else bad++; } catch { bad++; }
     lat.push(performance.now() - t0);
   }
 }
