@@ -1,6 +1,6 @@
 import { pickLang, RTL, STRINGS, type Strings } from "./i18n.js";
 import { renderMarkdown } from "./markdown.js";
-import { isHttpUrl, validateUi, type UiButton, type UiSpec } from "./ui-spec.js";
+import { isHttpUrl, validateUi, type UiButton, type UiSpec } from "@agentbase/core/ui-spec";
 
 interface Config { name: string; greeting: string; suggestedQuestions: string[]; theme: { primary: string; position: string; title: string; dark: boolean }; avatarUrl: string | null; languages: string[] }
 interface Citation { index: number; title: string; url?: string; snippet: string }

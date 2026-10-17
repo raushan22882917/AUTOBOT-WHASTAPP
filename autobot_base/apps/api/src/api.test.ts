@@ -12,7 +12,7 @@ const outbox: { to: string; text: string }[] = [];
 const mailer: Mailer = { async send(m) { outbox.push(m); } };
 const { db, close } = createDb(appUrlFrom(), { max: 5 });
 const redis = new Redis(process.env.REDIS_URL ?? "redis://localhost:6379");
-const app = createApp({ db, redis, mailer, jobs: { async enqueue() {} }, embedder: hashingEmbedder, providers: registryFromEnv({}), config: { webOrigin: ORIGIN, secureCookies: false, apiKeyRatePerMin: 600, signingKey: "test-signing-key-test-signing-key-123", publicUrl: "http://api.test" } });
+const app = createApp({ db, redis, mailer, jobs: { async enqueue() {} }, embedder: hashingEmbedder, providers: registryFromEnv({}), config: { webOrigin: ORIGIN, secureCookies: false, apiKeyRatePerMin: 600, signingKey: "test-signing-key-test-signing-key-123", masterKey: Buffer.alloc(32, 7), publicUrl: "http://api.test" } });
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 async function call(method: string, path: string, opts: { body?: unknown; cookie?: string; key?: string; origin?: string | null } = {}) {

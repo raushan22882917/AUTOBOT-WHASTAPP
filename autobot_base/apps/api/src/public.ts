@@ -9,7 +9,7 @@ import { z } from "zod";
 import { AgentConfig, AppError } from "@agentbase/core";
 import { runTurn } from "@agentbase/ai";
 import { schema, withTenant } from "@agentbase/db";
-import type { Deps } from "./deps.js";
+import { runtimeOf, type Deps } from "./deps.js";
 import { collectTurn } from "./chat.js";
 import { clientIp, parseBody, type Env } from "./http.js";
 import { hit } from "./ratelimit.js";
@@ -98,7 +98,7 @@ export function registerPublicRoutes(app: Hono<Env>, deps: Deps) {
     await hit(deps.redis, `pubchat-v:${s.v}`, 20, 60);
     const b = await parseBody(c, z.object({ message: z.string().trim().min(1).max(4000), conversation_id: z.string().uuid().optional(), stream: z.boolean().default(true) }));
     if (b.conversation_id && !(await ownsConversation(s, b.conversation_id))) throw new AppError("not_found", "Conversation not found");
-    const events = runTurn({ db: deps.db, embedder: deps.embedder, providers: deps.providers, tools: deps.tools }, { workspaceId: s.w, agentId: s.a, message: b.message, conversationId: b.conversation_id, contactId: s.c, visitorId: s.v, channel: "widget", signal: c.req.raw.signal });
+    const events = runTurn(runtimeOf(deps), { workspaceId: s.w, agentId: s.a, message: b.message, conversationId: b.conversation_id, contactId: s.c, visitorId: s.v, channel: "widget", signal: c.req.raw.signal });
     if (!b.stream) return c.json(await collectTurn(events));
     return streamSSE(c, async (stream) => { for await (const e of events) { const { type, ...data } = e; await stream.writeSSE({ event: type, data: JSON.stringify(data) }); } });
   });
@@ -115,6 +115,32 @@ export function registerPublicRoutes(app: Hono<Env>, deps: Deps) {
       return { conversation_id: cv.id, status: cv.status, messages: rows.map((m) => ({ id: m.id, role: m.role === "human" ? "assistant" : m.role, content: m.content, citations: (m.parts as { citations?: unknown }).citations ?? [], rating: m.rating })).filter((m) => m.role === "user" || m.role === "assistant") };
     });
     return c.json(msgs ?? { conversation_id: null, status: "open", messages: [] });
+  });
+
+
+  async function publicResume(c: import("hono").Context<Env>, s: VisitorSession, convId: string, resume: { toolCallId?: string; approve?: boolean; clientResult?: unknown }, confirmationId?: string) {
+    if (!(await ownsConversation(s, convId))) throw new AppError("not_found", "Conversation not found");
+    let toolCallId = resume.toolCallId ?? "";
+    if (confirmationId) {
+      const claimed = await withTenant(deps.db, { workspaceId: s.w }, (tx) => tx.update(schema.pendingConfirmations).set({ status: resume.approve ? "approved" : "denied", resolvedAt: new Date() })
+        .where(and(eq(schema.pendingConfirmations.id, confirmationId), eq(schema.pendingConfirmations.conversationId, convId), eq(schema.pendingConfirmations.status, "pending"))).returning({ toolCallId: schema.pendingConfirmations.toolCallId }));
+      if (!claimed[0]) throw new AppError("not_found", "Confirmation not found or already resolved");
+      toolCallId = claimed[0].toolCallId;
+    }
+    const events = runTurn(runtimeOf(deps), { workspaceId: s.w, agentId: s.a, message: "", conversationId: convId, contactId: s.c, visitorId: s.v, channel: "widget", resume: { toolCallId, approve: resume.approve, clientResult: resume.clientResult } });
+    return streamSSE(c, async (stream) => { for await (const e of events) { const { type, ...data } = e; await stream.writeSSE({ event: type, data: JSON.stringify(data) }); } });
+  }
+  app.post("/public/agents/:key/confirm", async (c) => {
+    const s = await session(c); await hit(deps.redis, `pubchat-v:${s.v}`, 20, 60);
+    const b = await parseBody(c, z.object({ confirmation_id: z.string().uuid(), approve: z.boolean(), conversation_id: z.string().uuid().optional() }));
+    const convId = b.conversation_id ?? (await withTenant(deps.db, { workspaceId: s.w }, (tx) => tx.select({ c: schema.pendingConfirmations.conversationId }).from(schema.pendingConfirmations).where(eq(schema.pendingConfirmations.id, b.confirmation_id))))[0]?.c;
+    if (!convId) throw new AppError("not_found", "Confirmation not found");
+    return publicResume(c, s, convId, { approve: b.approve }, b.confirmation_id);
+  });
+  app.post("/public/agents/:key/tool-result", async (c) => {
+    const s = await session(c); await hit(deps.redis, `pubchat-v:${s.v}`, 20, 60);
+    const b = await parseBody(c, z.object({ conversation_id: z.string().uuid(), tool_call_id: z.string().min(1).max(200), result: z.unknown() }));
+    return publicResume(c, s, b.conversation_id, { toolCallId: b.tool_call_id, clientResult: b.result });
   });
 
   app.post("/public/agents/:key/feedback", async (c) => {

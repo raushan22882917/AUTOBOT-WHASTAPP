@@ -1,7 +1,7 @@
 import type { Redis } from "ioredis";
 import type { Db } from "@agentbase/db";
 import type { Embedder } from "@agentbase/ingest";
-import type { ProviderRegistry, ToolRuntime } from "@agentbase/ai";
+import type { ProcedureEngine, ProviderRegistry, RuntimeDeps, ToolRuntime } from "@agentbase/ai";
 
 export interface Mailer {
   send(msg: { to: string; subject: string; text: string }): Promise<void>;
@@ -22,6 +22,8 @@ export interface Config {
   apiKeyRatePerMin: number;
   /** HMAC key for visitor session tokens (>= 32 chars in production). */
   signingKey: string;
+  /** 32-byte KEK for secret envelope encryption (base64 in env). */
+  masterKey: Buffer;
   /** Public base URL of this API (used to build embed snippets). */
   publicUrl: string;
 }
@@ -35,8 +37,11 @@ export interface Deps {
   embedder: Embedder;
   providers: ProviderRegistry;
   tools?: ToolRuntime;
+  procedures?: ProcedureEngine;
   db: Db;
   redis: Redis;
   mailer: Mailer;
   config: Config;
 }
+
+export const runtimeOf = (d: Deps): RuntimeDeps => ({ db: d.db, embedder: d.embedder, providers: d.providers, tools: d.tools, procedures: d.procedures });

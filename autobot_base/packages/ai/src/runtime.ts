@@ -1,4 +1,5 @@
 import { and, desc, eq, sql } from "drizzle-orm";
+import { validateUi } from "@agentbase/core/ui-spec";
 import { AgentConfig, CREDITS_PER_TURN, MODELS, PLAN_LIMITS, type Plan } from "@agentbase/core";
 import { schema, withTenant, type Db } from "@agentbase/db";
 import { retrieve, type Embedder, type Retrieved } from "@agentbase/ingest";
@@ -15,16 +16,21 @@ export type ToolOutcome =
 export interface ToolContext { workspaceId: string; agentId: string; conversationId: string; contactId: string | null; channel: string; userMessage: string }
 export interface ToolRuntime {
   list(c: { workspaceId: string; agentId: string }): Promise<ToolDef[]>;
-  execute(call: ToolCall, ctx: ToolContext): Promise<ToolOutcome>;
+  execute(call: ToolCall, ctx: ToolContext, opts?: { confirmed?: boolean }): Promise<ToolOutcome>;
 }
 export const noTools: ToolRuntime = { async list() { return []; }, async execute(call) { return { kind: "result", result: { ok: false, error: `Unknown tool ${call.name}` } }; } };
 
-export interface RuntimeDeps { db: Db; embedder: Embedder; providers: ProviderRegistry; tools?: ToolRuntime; onEvent?: (e: TurnEvent, c: { workspaceId: string; conversationId: string }) => void }
+export interface ProcedureResult { text: string; steps?: { id: string; name: string; args: unknown; result: unknown }[]; handoff?: string }
+export interface ProcedureEngine { handle(ctx: ToolContext): Promise<ProcedureResult | null> }
+
+export interface RuntimeDeps { db: Db; embedder: Embedder; providers: ProviderRegistry; tools?: ToolRuntime; procedures?: ProcedureEngine; onEvent?: (e: TurnEvent, c: { workspaceId: string; conversationId: string }) => void }
 
 export interface RunInput {
   workspaceId: string; agentId: string; message: string; channel?: string; conversationId?: string | null; contactId?: string | null; visitorId?: string | null;
   /** Draft config merged over the published config (Playground "test before publishing"). */
   configOverride?: Record<string, unknown>; signal?: AbortSignal; metadata?: Record<string, unknown>;
+  /** Continue a turn that paused for user confirmation or a client-side action. */
+  resume?: { toolCallId: string; approve?: boolean; clientResult?: unknown };
 }
 
 export interface Citation { index: number; sourceId: string; title: string; url?: string; snippet: string }
@@ -34,6 +40,7 @@ export type TurnEvent =
   | { type: "tool-call"; id: string; name: string; args: Record<string, unknown> }
   | { type: "tool-result"; id: string; name: string; result: unknown }
   | { type: "citation" } & Citation
+  | { type: "ui"; spec: unknown }
   | { type: "handoff"; reason: string }
   | { type: "confirmation-required"; confirmationId: string; summary: string; toolCallId: string }
   | { type: "client-action"; toolCallId: string; name: string; args: Record<string, unknown> }
@@ -67,6 +74,7 @@ export async function* runTurn(deps: RuntimeDeps, input: RunInput): AsyncGenerat
 
   // ---- conversation + user message
   let convId = input.conversationId ?? null; let status = "open";
+  if (input.resume && !convId) { yield { type: "error", code: "not_found", message: "Conversation not found" }; return; }
   if (convId) {
     const [c] = await withTenant(db, { workspaceId: ws }, (tx) => tx.select().from(schema.conversations).where(and(eq(schema.conversations.id, convId!), eq(schema.conversations.agentId, agent.id))));
     if (!c) { yield { type: "error", code: "not_found", message: "Conversation not found" }; return; }
@@ -76,17 +84,59 @@ export async function* runTurn(deps: RuntimeDeps, input: RunInput): AsyncGenerat
     convId = c!.id;
   }
   const conversationId = convId;
-  const [um] = await withTenant(db, { workspaceId: ws }, async (tx) => {
-    await tx.update(schema.conversations).set({ updatedAt: new Date(), ...(status === "closed" ? { status: "open", endedAt: null } : {}) }).where(eq(schema.conversations.id, conversationId));
-    return tx.insert(schema.messages).values({ workspaceId: ws, conversationId, role: "user", content: input.message }).returning({ id: schema.messages.id });
-  });
+  let userMessageId = ""; let userText = input.message;
+  if (!input.resume) {
+    const [um] = await withTenant(db, { workspaceId: ws }, async (tx) => {
+      await tx.update(schema.conversations).set({ updatedAt: new Date(), ...(status === "closed" ? { status: "open", endedAt: null } : {}) }).where(eq(schema.conversations.id, conversationId));
+      return tx.insert(schema.messages).values({ workspaceId: ws, conversationId, role: "user", content: input.message }).returning({ id: schema.messages.id });
+    });
+    userMessageId = um!.id;
+  }
   const emit = (e: TurnEvent) => { deps.onEvent?.(e, { workspaceId: ws, conversationId }); return e; };
-  yield emit({ type: "conversation", conversationId, userMessageId: um!.id });
+  yield emit({ type: "conversation", conversationId, userMessageId });
 
   const zero = { inputTokens: 0, outputTokens: 0, credits: 0 };
   if (status === "handoff") { // a human owns this conversation: the agent stays quiet
     yield emit({ type: "finish", messageId: null, reason: "handoff_pending", usage: zero });
     return;
+  }
+
+  // ---- resume a paused tool call (user confirmation / client-side action result)
+  let resumedTool = false;
+  if (input.resume) {
+    const [pend] = await withTenant(db, { workspaceId: ws }, (tx) => tx.select().from(schema.messages).where(and(eq(schema.messages.conversationId, conversationId), eq(schema.messages.role, "assistant"), sql`parts->>'pendingTool' = 'true'`)).orderBy(desc(schema.messages.createdAt)).limit(1));
+    const pc = (pend?.parts as { toolCalls?: ToolCall[] } | undefined)?.toolCalls?.find((c) => c.id === input.resume!.toolCallId);
+    if (!pend || !pc) { yield emit({ type: "error", code: "not_found", message: "Nothing is waiting for that response" }); return; }
+    let result: unknown = input.resume.clientResult;
+    if (input.resume.approve !== undefined) {
+      if (!input.resume.approve) result = { ok: false, error: "The user declined this action." };
+      else {
+        const o = await tools.execute(pc, { workspaceId: ws, agentId: agent.id, conversationId, contactId: input.contactId ?? null, channel: input.channel ?? "api", userMessage: "" }, { confirmed: true });
+        result = o.kind === "result" || o.kind === "handoff" ? (o.kind === "handoff" ? { ok: true, ...(o.result as object | undefined) } : o.result) : { ok: false, error: "Action could not be completed" };
+        if (o.kind === "handoff") yield emit({ type: "handoff", reason: o.reason });
+      }
+    }
+    yield emit({ type: "tool-call", id: pc.id, name: pc.name, args: pc.args });
+    yield emit({ type: "tool-result", id: pc.id, name: pc.name, result });
+    const ui = validateUi((result as { ui?: unknown } | null)?.ui); if (ui) yield emit({ type: "ui", spec: ui });
+    await withTenant(db, { workspaceId: ws }, async (tx) => {
+      await tx.update(schema.messages).set({ parts: { ...(pend.parts as object), pendingTool: false } }).where(eq(schema.messages.id, pend.id));
+      await tx.insert(schema.messages).values({ workspaceId: ws, conversationId, role: "tool", content: JSON.stringify(result), parts: { toolCallId: pc.id, name: pc.name } });
+    });
+    resumedTool = true;
+  }
+
+  // ---- deterministic procedures (state machines) take precedence over the model
+  if (deps.procedures && !resumedTool) {
+    const p = await deps.procedures.handle({ workspaceId: ws, agentId: agent.id, conversationId, contactId: input.contactId ?? null, channel: input.channel ?? "api", userMessage: input.message });
+    if (p) {
+      for (const st of p.steps ?? []) { yield emit({ type: "tool-call", id: st.id, name: st.name, args: st.args as Record<string, unknown> }); yield emit({ type: "tool-result", id: st.id, name: st.name, result: st.result }); }
+      yield emit({ type: "text-delta", text: p.text });
+      const [am] = await withTenant(db, { workspaceId: ws }, (tx) => tx.insert(schema.messages).values({ workspaceId: ws, conversationId, role: "assistant", content: p.text, parts: { procedure: true }, model: "procedure", latencyMs: Date.now() - started }).returning({ id: schema.messages.id }));
+      if (p.handoff) yield emit({ type: "handoff", reason: p.handoff });
+      yield emit({ type: "finish", messageId: am!.id, reason: "procedure", usage: zero });
+      return;
+    }
   }
 
   // ---- credits (hard stop, soft warning at 80%)
@@ -102,13 +152,17 @@ export async function* runTurn(deps: RuntimeDeps, input: RunInput): AsyncGenerat
   // ---- retrieval
   const history = await withTenant(db, { workspaceId: ws }, (tx) =>
     tx.select({ role: schema.messages.role, content: schema.messages.content, parts: schema.messages.parts, id: schema.messages.id }).from(schema.messages)
-      .where(eq(schema.messages.conversationId, conversationId)).orderBy(desc(schema.messages.createdAt), desc(schema.messages.id)).limit(HISTORY + 1));
-  const prior = history.filter((m) => m.id !== um!.id).reverse();
-  const query = rewriteQuery(prior, input.message);
+      .where(eq(schema.messages.conversationId, conversationId)).orderBy(desc(schema.messages.createdAt), desc(schema.messages.id)).limit(HISTORY + 3));
+  const prior = (input.resume ? history : history.filter((m) => m.id !== userMessageId)).reverse();
+  if (input.resume) userText = [...prior].reverse().find((m) => m.role === "user")?.content ?? "";
+  const query = rewriteQuery(input.resume ? prior.filter((m) => m.role === "user").slice(0, -1) : prior, userText);
   const rt = await retrieve(db, deps.embedder, { workspaceId: ws, agentId: agent.id, query, minSimilarity: config.minSimilarity });
+  const toolEventsFirst = resumedTool;
 
-  // ---- escalation hooks / no-match fallback
-  if (rt.noMatch) {
+  // ---- no-match fallback. Agents that have real actions (not just built-in escalation/UI) still go to the model so it can act.
+  const toolDefsEarly = await tools.list({ workspaceId: ws, agentId: agent.id });
+  const hasActionTools = toolDefsEarly.some((d) => d.name !== "escalate_to_human" && d.name !== "show_ui");
+  if (rt.noMatch && !toolEventsFirst && !hasActionTools) {
     const text = config.fallbackMessage;
     yield emit({ type: "text-delta", text });
     const [am] = await withTenant(db, { workspaceId: ws }, (tx) => tx.insert(schema.messages).values({ workspaceId: ws, conversationId, role: "assistant", content: text, parts: { noMatch: true }, latencyMs: Date.now() - started }).returning({ id: schema.messages.id }));
@@ -118,13 +172,21 @@ export async function* runTurn(deps: RuntimeDeps, input: RunInput): AsyncGenerat
   }
 
   // ---- model call(s) with tool loop
-  const toolDefs = await tools.list({ workspaceId: ws, agentId: agent.id });
+  const toolDefs = toolDefsEarly;
   const system = buildSystemPrompt({ agentName: agent.name, config, chunks: rt.chunks, hasTools: toolDefs.length > 0 });
-  const msgs: ChatMessage[] = prior.map((m) => ({ role: m.role === "user" ? "user" : "assistant", content: m.content } as ChatMessage)).filter((m) => m.content);
-  msgs.push({ role: "user", content: input.message });
+  const msgs: ChatMessage[] = [];
+  for (const m of prior) {
+    const parts = m.parts as { toolCalls?: ToolCall[]; toolCallId?: string; name?: string };
+    if (m.role === "user") msgs.push({ role: "user", content: m.content });
+    else if (m.role === "tool") msgs.push({ role: "tool", content: m.content, toolCallId: parts.toolCallId, name: parts.name });
+    else if (m.role === "assistant" && parts.toolCalls?.length) msgs.push({ role: "assistant", content: m.content, toolCalls: parts.toolCalls });
+    else if ((m.role === "assistant" || m.role === "human") && m.content) msgs.push({ role: "assistant", content: m.content });
+  }
+  if (!input.resume) msgs.push({ role: "user", content: input.message });
 
   let text = ""; let inTok = 0; let outTok = 0; let reason = "stop"; let usedModel = config.model;
   const toolTrace: { id: string; name: string; args: unknown; result?: unknown }[] = [];
+  let pendingCall: ToolCall | null = null;
 
   for (let step = 0; step < MAX_TOOL_STEPS; step++) {
     const chain = [config.model, ...(config.fallbackModel ? [config.fallbackModel] : [])];
@@ -158,11 +220,16 @@ export async function* runTurn(deps: RuntimeDeps, input: RunInput): AsyncGenerat
     for (const call of pendingCalls) {
       yield emit({ type: "tool-call", id: call.id, name: call.name, args: call.args });
       const outcome = await tools.execute(call, { workspaceId: ws, agentId: agent.id, conversationId, contactId: input.contactId ?? null, channel: input.channel ?? "api", userMessage: input.message });
-      if (outcome.kind === "confirmation") { toolTrace.push({ id: call.id, name: call.name, args: call.args }); yield emit({ type: "confirmation-required", confirmationId: outcome.confirmationId, summary: outcome.summary, toolCallId: call.id }); text ||= outcome.summary; reason = "confirmation_required"; stop = true; break; }
-      if (outcome.kind === "client") { toolTrace.push({ id: call.id, name: call.name, args: call.args }); yield emit({ type: "client-action", toolCallId: call.id, name: outcome.action.name, args: outcome.action.args }); reason = "client_action"; stop = true; break; }
+      if (outcome.kind === "confirmation" || outcome.kind === "client") {
+        pendingCall = call;
+        if (outcome.kind === "confirmation") { yield emit({ type: "confirmation-required", confirmationId: outcome.confirmationId, summary: outcome.summary, toolCallId: call.id }); reason = "confirmation_required"; }
+        else { yield emit({ type: "client-action", toolCallId: call.id, name: outcome.action.name, args: outcome.action.args }); reason = "client_action"; }
+        stop = true; break;
+      }
       const result = outcome.kind === "handoff" ? { ok: true, message: "I've asked a team member to join this conversation.", ...(outcome.result as object | undefined) } : outcome.result;
       toolTrace.push({ id: call.id, name: call.name, args: call.args, result });
       yield emit({ type: "tool-result", id: call.id, name: call.name, result });
+      const ui = call.name === "show_ui" ? validateUi((result as { ui?: unknown } | null)?.ui) : null; if (ui) yield emit({ type: "ui", spec: ui });
       if (outcome.kind === "handoff") yield emit({ type: "handoff", reason: outcome.reason });
       msgs.push({ role: "tool", toolCallId: call.id, name: call.name, content: JSON.stringify(result) });
     }
@@ -177,7 +244,7 @@ export async function* runTurn(deps: RuntimeDeps, input: RunInput): AsyncGenerat
   const spent = CREDITS_PER_TURN[(MODELS[usedModel as keyof typeof MODELS]?.tier ?? tier)];
   const latency = Date.now() - started;
   const am = await withTenant(db, { workspaceId: ws }, async (tx) => {
-    const [row] = await tx.insert(schema.messages).values({ workspaceId: ws, conversationId, role: "assistant", content: text, parts: { citations, toolCalls: toolTrace, retrieved: rt.chunks.map((c, i) => ({ index: i + 1, id: c.id, score: c.score, similarity: c.similarity })) }, model: usedModel, inputTokens: inTok, outputTokens: outTok, latencyMs: latency }).returning({ id: schema.messages.id });
+    const [row] = await tx.insert(schema.messages).values({ workspaceId: ws, conversationId, role: "assistant", content: text, parts: { citations, toolTrace, ...(pendingCall ? { toolCalls: [pendingCall], pendingTool: true } : {}), retrieved: rt.chunks.map((c, i) => ({ index: i + 1, id: c.id, score: c.score, similarity: c.similarity })) }, model: usedModel, inputTokens: inTok, outputTokens: outTok, latencyMs: latency }).returning({ id: schema.messages.id });
     await tx.insert(schema.usageEvents).values({ workspaceId: ws, agentId: agent.id, conversationId, kind: "chat", model: usedModel, inputTokens: inTok, outputTokens: outTok, credits: String(spent), latencyMs: latency });
     return row!;
   });

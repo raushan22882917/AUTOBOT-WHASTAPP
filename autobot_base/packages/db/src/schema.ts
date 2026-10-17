@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uuid, customType } from "drizzle-orm/pg-core";
+import { boolean, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uuid, customType } from "drizzle-orm/pg-core";
 import { ROLES } from "@agentbase/core";
 
 // Mirrors migrations/*.sql (the SQL is the source of truth; schema.test.ts guards against drift).
@@ -213,4 +213,90 @@ export const evalRuns = pgTable("eval_runs", {
   total: integer("total").notNull(),
   results: jsonb("results").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const secrets = pgTable("secrets", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  workspaceId: uuid("workspace_id").notNull(),
+  name: text("name").notNull(),
+  envelope: jsonb("envelope").notNull(),
+  createdBy: uuid("created_by"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+export const actions = pgTable("actions", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  workspaceId: uuid("workspace_id").notNull(),
+  agentId: uuid("agent_id").notNull(),
+  name: text("name").notNull(),
+  kind: text("kind").notNull(),
+  builtin: text("builtin"),
+  description: text("description").notNull(),
+  parameters: jsonb("parameters").notNull().default({ type: "object", properties: {} }),
+  http: jsonb("http"),
+  requiresConfirmation: boolean("requires_confirmation").notNull().default(false),
+  rateLimitPerMin: integer("rate_limit_per_min").notNull().default(30),
+  enabled: boolean("enabled").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+export const actionCalls = pgTable("action_calls", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  workspaceId: uuid("workspace_id").notNull(),
+  agentId: uuid("agent_id"),
+  conversationId: uuid("conversation_id"),
+  actionName: text("action_name").notNull(),
+  status: text("status").notNull(),
+  args: jsonb("args").notNull().default({}),
+  result: jsonb("result"),
+  error: text("error"),
+  durationMs: integer("duration_ms"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+export const pendingConfirmations = pgTable("pending_confirmations", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  workspaceId: uuid("workspace_id").notNull(),
+  agentId: uuid("agent_id").notNull(),
+  conversationId: uuid("conversation_id").notNull(),
+  actionId: uuid("action_id"),
+  actionName: text("action_name").notNull(),
+  toolCallId: text("tool_call_id").notNull(),
+  args: jsonb("args").notNull(),
+  summary: text("summary").notNull(),
+  status: text("status").notNull().default("pending"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+});
+export const leads = pgTable("leads", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  workspaceId: uuid("workspace_id").notNull(),
+  agentId: uuid("agent_id"),
+  conversationId: uuid("conversation_id"),
+  contactId: uuid("contact_id"),
+  email: citext("email"),
+  name: text("name"),
+  phone: text("phone"),
+  data: jsonb("data").notNull().default({}),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+export const procedures = pgTable("procedures", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  workspaceId: uuid("workspace_id").notNull(),
+  agentId: uuid("agent_id").notNull(),
+  name: text("name").notNull(),
+  triggers: text("triggers").array().notNull().default(sql`'{}'`),
+  sourceText: text("source_text").notNull(),
+  steps: jsonb("steps").notNull(),
+  enabled: boolean("enabled").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+export const procedureRuns = pgTable("procedure_runs", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  workspaceId: uuid("workspace_id").notNull(),
+  conversationId: uuid("conversation_id").notNull(),
+  procedureId: uuid("procedure_id").notNull(),
+  status: text("status").notNull().default("active"),
+  step: integer("step").notNull().default(0),
+  vars: jsonb("vars").notNull().default({}),
+  trace: jsonb("trace").notNull().default([]),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

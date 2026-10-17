@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderMarkdown } from "./markdown.js";
-import { validateUi } from "./ui-spec.js";
+import { validateUi } from "@agentbase/core/ui-spec";
 
 describe("markdown sanitization (XSS corpus)", () => {
   const evil = [

@@ -4,7 +4,7 @@ import { z } from "zod";
 import { AppError } from "@agentbase/core";
 import { runTurn } from "@agentbase/ai";
 import { schema, withTenant } from "@agentbase/db";
-import type { Deps } from "./deps.js";
+import { runtimeOf, type Deps } from "./deps.js";
 import { authorize, workspaceScope } from "./auth.js";
 import { collectTurn } from "./chat.js";
 import { parseBody, parseWith, type Env } from "./http.js";
@@ -104,7 +104,7 @@ export function registerMoreRoutes(app: Hono<Env>, deps: Deps) {
     if (!cases.length) throw new AppError("validation_error", "Add at least one eval case first");
     const results = [] as { caseId: string; question: string; passed: boolean; answer: string; missing: string[]; sourceCited: boolean | null; noMatch: boolean }[];
     for (const cs of cases) {
-      const r = await collectTurn(runTurn({ db: deps.db, embedder: deps.embedder, providers: deps.providers }, { workspaceId: wid, agentId: aid, message: cs.question, channel: "eval", configOverride: b.draft_config }));
+      const r = await collectTurn(runTurn({ ...runtimeOf(deps), tools: undefined, procedures: undefined }, { workspaceId: wid, agentId: aid, message: cs.question, channel: "eval", configOverride: b.draft_config }));
       if (r.conversation_id) await withTenant(deps.db, { workspaceId: wid }, (tx) => tx.delete(schema.conversations).where(eq(schema.conversations.id, r.conversation_id)));
       const ans = (r.message.content || "").toLowerCase();
       const missing = cs.expectedKeywords.filter((k) => !ans.includes(k.toLowerCase()));

@@ -5,7 +5,7 @@ import { z } from "zod";
 import { AppError, MODELS, can, type Role } from "@agentbase/core";
 import { runTurn, type TurnEvent } from "@agentbase/ai";
 import { schema, withTenant } from "@agentbase/db";
-import type { Deps } from "./deps.js";
+import { runtimeOf, type Deps } from "./deps.js";
 import { authorize, workspaceScope } from "./auth.js";
 import { parseBody, parseWith, type Env } from "./http.js";
 import { hit } from "./ratelimit.js";
@@ -42,7 +42,7 @@ export async function collectTurn(events: AsyncIterable<TurnEvent>) {
 export function registerChatRoutes(app: Hono<Env>, deps: Deps) {
   const ws = workspaceScope(deps);
   const W = "/v1/workspaces/:wid";
-  const rt = () => ({ db: deps.db, embedder: deps.embedder, providers: deps.providers, tools: deps.tools });
+  const rt = () => runtimeOf(deps);
 
   app.get("/v1/models", (c) => c.json({ data: deps.providers.available() }));
 

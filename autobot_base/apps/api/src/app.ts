@@ -9,6 +9,7 @@ import { registerChatRoutes } from "./chat.js";
 import { registerMoreRoutes } from "./more.js";
 import { registerPublicRoutes } from "./public.js";
 import { registerInsightRoutes } from "./insights.js";
+import { registerActionRoutes } from "./actions.js";
 import { clientIp, parseBody, parseWith, type Env } from "./http.js";
 import {
   audit, authenticate, authorize, authRateLimit, clearSessionCookie, createSession, hashPassword,
@@ -398,6 +399,7 @@ export function createApp(deps: Deps) {
   registerChatRoutes(app, deps);
   registerMoreRoutes(app, deps);
   registerInsightRoutes(app, deps);
+  registerActionRoutes(app, deps);
   registerPublicRoutes(app, deps);
 
   void requirePrincipal;

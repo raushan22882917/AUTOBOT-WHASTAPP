@@ -37,6 +37,8 @@ export interface SafeFetchOptions {
   timeoutMs?: number;
   maxRedirects?: number;
   headers?: Record<string, string>;
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  body?: string | Buffer;
   /** Injectable for tests (DNS rebinding simulation). */
   resolver?: Resolver;
   /** TEST ONLY: exact hostnames exempt from the private-range check. Never set in production code paths. */
@@ -62,8 +64,8 @@ function once(url: URL, pinned: ResolvedAddr, opts: Required<Pick<SafeFetchOptio
     const lib = url.protocol === "https:" ? https : http;
     const req = lib.request(
       {
-        protocol: url.protocol, hostname: url.hostname.replace(/^\[|\]$/g, ""), port: url.port || undefined, path: url.pathname + url.search, method: "GET",
-        headers: { "user-agent": "AgentbaseBot/1.0 (+https://agentbase.dev/bot)", accept: "*/*", ...opts.headers },
+        protocol: url.protocol, hostname: url.hostname.replace(/^\[|\]$/g, ""), port: url.port || undefined, path: url.pathname + url.search, method: opts.method ?? "GET",
+        headers: { "user-agent": "AgentbaseBot/1.0 (+https://agentbase.dev/bot)", accept: "*/*", ...(opts.body !== undefined ? { "content-length": String(Buffer.byteLength(opts.body)) } : {}), ...opts.headers },
         // Pin the connection to the validated address: a second DNS answer (rebinding) is never used.
         lookup: (_h, _o, cb) => (_o && (_o as { all?: boolean }).all ? (cb as unknown as (e: null, a: ResolvedAddr[]) => void)(null, [pinned]) : cb(null, pinned.address, pinned.family)),
         timeout: opts.timeoutMs,
@@ -83,7 +85,7 @@ function once(url: URL, pinned: ResolvedAddr, opts: Required<Pick<SafeFetchOptio
     );
     req.on("timeout", () => { req.destroy(); reject(bad("Request timed out")); });
     req.on("error", (e) => reject(e instanceof AppError ? e : bad(`Fetch failed: ${(e as Error).message}`)));
-    req.end();
+    req.end(opts.body);
   });
 }
 
@@ -101,6 +103,7 @@ export async function safeFetch(rawUrl: string, options: SafeFetchOptions = {}):
     const pinned = await resolvePublic(url.hostname, opts);
     const res = await once(url, pinned, opts);
     if ([301, 302, 303, 307, 308].includes(res.status) && res.headers.location) {
+      if (opts.method && opts.method !== "GET") throw bad("Redirects are not followed for non-GET requests");
       url = new URL(String(res.headers.location), url);
       continue;
     }
