@@ -13,6 +13,7 @@ import { runtimeOf, type Deps } from "./deps.js";
 import { collectTurn } from "./chat.js";
 import { clientIp, parseBody, type Env } from "./http.js";
 import { hit } from "./ratelimit.js";
+import { convChannel, sseChannel } from "./realtime.js";
 import { signSession, verifyIdentityToken, verifySession, type VisitorSession } from "./signing.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -141,6 +142,14 @@ export function registerPublicRoutes(app: Hono<Env>, deps: Deps) {
     const s = await session(c); await hit(deps.redis, `pubchat-v:${s.v}`, 20, 60);
     const b = await parseBody(c, z.object({ conversation_id: z.string().uuid(), tool_call_id: z.string().min(1).max(200), result: z.unknown() }));
     return publicResume(c, s, b.conversation_id, { toolCallId: b.tool_call_id, clientResult: b.result });
+  });
+
+  // Human replies / handoff state pushed to the visitor's widget.
+  app.get("/public/agents/:key/conversation/stream", async (c) => {
+    const s = await session(c);
+    const convId = c.req.query("conversation_id") ?? "";
+    if (!/^[0-9a-f-]{36}$/i.test(convId) || !(await ownsConversation(s, convId))) throw new AppError("not_found", "Conversation not found");
+    return sseChannel(c, deps.redis, [convChannel(convId)]);
   });
 
   app.post("/public/agents/:key/feedback", async (c) => {

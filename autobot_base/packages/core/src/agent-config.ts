@@ -18,6 +18,7 @@ export const HandoffRules = z.object({
   onNegativeSentiment: z.boolean().default(false),
   keywords: z.array(z.string().trim().min(1).max(60)).max(30).default([]),
   onActionFailure: z.boolean().default(true),
+  slaFirstResponseMinutes: z.number().int().min(1).max(10080).default(15),
 });
 
 export const AgentConfig = z.object({

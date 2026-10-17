@@ -1,9 +1,10 @@
 import { Ajv, type ValidateFunction } from "ajv";
 import addFormats from "ajv-formats";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { decryptSecret, type Envelope } from "@agentbase/core";
 import { schema, withTenant, type Db } from "@agentbase/db";
 import { safeFetch, type SafeFetchOptions } from "@agentbase/ingest";
+import { escalateConversation } from "./handoff.js";
 import { loadAgentConfig, type ToolContext, type ToolOutcome, type ToolRuntime } from "./runtime.js";
 import type { ToolCall, ToolDef } from "./types.js";
 
@@ -190,6 +191,7 @@ function redactArgs(args: unknown): unknown {
   return Object.fromEntries(Object.entries(args as Record<string, unknown>).map(([k, v]) => [k, /pass|secret|token|key|card|cvv|ssn/i.test(k) ? "[redacted]" : v]));
 }
 
-export const defaultEscalate = (db: Db) => async (ctx: ToolContext, _reason: string) => {
-  await withTenant(db, { workspaceId: ctx.workspaceId }, (tx) => tx.execute(sql`UPDATE conversations SET status = 'handoff', updated_at = now() WHERE id = ${ctx.conversationId}::uuid`));
+export const defaultEscalate = (db: Db) => async (ctx: ToolContext, reason: string) => {
+  const loaded = await loadAgentConfig(db, ctx.workspaceId, ctx.agentId);
+  await escalateConversation(db, { workspaceId: ctx.workspaceId, agentId: ctx.agentId, conversationId: ctx.conversationId }, reason, loaded?.config.handoff.slaFirstResponseMinutes ?? 15);
 };

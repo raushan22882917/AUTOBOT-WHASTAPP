@@ -15,7 +15,7 @@ const store = {
 };
 
 let cfg: Config; let t: Strings; let session = store.get("session"); let visitor = store.get("visitor"); let conversationId: string | null = store.get("conv");
-let identityToken: string | null = null; let busy = false;
+let identityToken: string | null = null; let busy = false; let listening: AbortController | null = null;
 let log: HTMLElement; let input: HTMLTextAreaElement; let sendBtn: HTMLButtonElement;
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
@@ -117,7 +117,27 @@ async function handleStream(res: Response) {
       }
     }
   } finally { typing.remove(); }
-  if (handoff) note(t.handoff);
+  if (handoff) { note(t.handoff); void listen(); }
+}
+
+/** After handoff, stream human replies pushed by the server (SSE over fetch so we can send the session header). */
+async function listen() {
+  if (listening || !conversationId || !session) return;
+  const ctl = (listening = new AbortController());
+  try {
+    const res = await fetch(`${base}/public/agents/${KEY}/conversation/stream?conversation_id=${conversationId}`, { headers: { authorization: `Bearer ${session}` }, signal: ctl.signal });
+    if (!res.ok || !res.body) return;
+    const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = "";
+    for (;;) {
+      const { done, value } = await reader.read(); if (done) break;
+      buf += dec.decode(value, { stream: true }); const p = parseSse(buf); buf = p.rest;
+      for (const ev of p.events) {
+        if (ev.type !== "message") continue;
+        if (ev.data.type === "human-message" && typeof ev.data.text === "string") { const m = addMessage("assistant", ev.data.text); m.wrap.classList.add("human"); }
+        else if (ev.data.type === "handback") { ctl.abort(); }
+      }
+    }
+  } catch { /* aborted or offline */ } finally { if (listening === ctl) listening = null; }
 }
 
 function showConfirmation(id: string, summary: string) {
@@ -161,9 +181,10 @@ async function restore() {
   if (!session) await newSession();
   const res = await api("/conversation");
   if (!res.ok) return;
-  const j = (await res.json()) as { conversation_id: string | null; messages: { id: string; role: "user" | "assistant"; content: string; citations: Citation[]; rating: number | null }[] };
+  const j = (await res.json()) as { conversation_id: string | null; status?: string; messages: { id: string; role: "user" | "assistant"; content: string; citations: Citation[]; rating: number | null }[] };
   if (!j.conversation_id || !j.messages.length) return false;
   conversationId = j.conversation_id; store.set("conv", conversationId);
+  if ((j as { status?: string }).status === "handoff") void listen();
   for (const m of j.messages) { const r = addMessage(m.role, m.content); if (m.role === "assistant") { addCitations(r.wrap, m.citations ?? []); addFeedback(r.wrap, m.id, m.rating); } }
   return true;
 }

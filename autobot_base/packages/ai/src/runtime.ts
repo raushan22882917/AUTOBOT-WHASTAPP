@@ -4,6 +4,7 @@ import { AgentConfig, CREDITS_PER_TURN, MODELS, PLAN_LIMITS, type Plan } from "@
 import { schema, withTenant, type Db } from "@agentbase/db";
 import { retrieve, type Embedder, type Retrieved } from "@agentbase/ingest";
 import { buildSystemPrompt, rewriteQuery } from "./prompt.js";
+import { detectEscalation, escalateConversation } from "./handoff.js";
 import type { ProviderRegistry } from "./registry.js";
 import type { ChatMessage, ToolCall, ToolDef } from "./types.js";
 
@@ -23,7 +24,7 @@ export const noTools: ToolRuntime = { async list() { return []; }, async execute
 export interface ProcedureResult { text: string; steps?: { id: string; name: string; args: unknown; result: unknown }[]; handoff?: string }
 export interface ProcedureEngine { handle(ctx: ToolContext): Promise<ProcedureResult | null> }
 
-export interface RuntimeDeps { db: Db; embedder: Embedder; providers: ProviderRegistry; tools?: ToolRuntime; procedures?: ProcedureEngine; onEvent?: (e: TurnEvent, c: { workspaceId: string; conversationId: string }) => void }
+export interface RuntimeDeps { db: Db; embedder: Embedder; providers: ProviderRegistry; tools?: ToolRuntime; procedures?: ProcedureEngine; onEvent?: (e: TurnEvent, c: { workspaceId: string; conversationId: string }) => void; /** Realtime fan-out for staff inbox / visitors. */ publish?: (channel: "ws" | "conv", workspaceId: string, conversationId: string, event: Record<string, unknown>) => void }
 
 export interface RunInput {
   workspaceId: string; agentId: string; message: string; channel?: string; conversationId?: string | null; contactId?: string | null; visitorId?: string | null;
@@ -97,8 +98,24 @@ export async function* runTurn(deps: RuntimeDeps, input: RunInput): AsyncGenerat
 
   const zero = { inputTokens: 0, outputTokens: 0, credits: 0 };
   if (status === "handoff") { // a human owns this conversation: the agent stays quiet
+    if (!input.resume) deps.publish?.("ws", ws, conversationId, { type: "visitor-message", conversationId, text: input.message });
     yield emit({ type: "finish", messageId: null, reason: "handoff_pending", usage: zero });
     return;
+  }
+
+  // ---- deterministic escalation rules (cheap and reliable: no model call)
+  if (!input.resume) {
+    const esc = detectEscalation(config.handoff, input.message);
+    if (esc) {
+      const t = await escalateConversation(db, { workspaceId: ws, agentId: agent.id, conversationId }, esc.reason, config.handoff.slaFirstResponseMinutes, esc.trigger === "sentiment" ? "high" : "normal");
+      const text = "I'm connecting you with a member of our team. They'll join this conversation shortly.";
+      yield emit({ type: "text-delta", text });
+      const [am] = await withTenant(db, { workspaceId: ws }, (tx) => tx.insert(schema.messages).values({ workspaceId: ws, conversationId, role: "assistant", content: text, parts: { handoff: esc.trigger }, latencyMs: Date.now() - started }).returning({ id: schema.messages.id }));
+      yield emit({ type: "handoff", reason: esc.reason });
+      if (t.created) deps.publish?.("ws", ws, conversationId, { type: "ticket-created", ticketId: t.ticketId, conversationId, reason: esc.reason });
+      yield emit({ type: "finish", messageId: am!.id, reason: "handoff", usage: zero });
+      return;
+    }
   }
 
   // ---- resume a paused tool call (user confirmation / client-side action result)
@@ -166,7 +183,7 @@ export async function* runTurn(deps: RuntimeDeps, input: RunInput): AsyncGenerat
     const text = config.fallbackMessage;
     yield emit({ type: "text-delta", text });
     const [am] = await withTenant(db, { workspaceId: ws }, (tx) => tx.insert(schema.messages).values({ workspaceId: ws, conversationId, role: "assistant", content: text, parts: { noMatch: true }, latencyMs: Date.now() - started }).returning({ id: schema.messages.id }));
-    if (config.handoff.onNoMatch) yield emit({ type: "handoff", reason: "no_match" });
+    if (config.handoff.onNoMatch) { const t = await escalateConversation(db, { workspaceId: ws, agentId: agent.id, conversationId }, "No good knowledge match", config.handoff.slaFirstResponseMinutes); if (t.created) deps.publish?.("ws", ws, conversationId, { type: "ticket-created", ticketId: t.ticketId, conversationId, reason: "no_match" }); yield emit({ type: "handoff", reason: "no_match" }); }
     yield emit({ type: "finish", messageId: am!.id, reason: "no_match", noMatch: true, usage: zero });
     return;
   }
@@ -228,6 +245,7 @@ export async function* runTurn(deps: RuntimeDeps, input: RunInput): AsyncGenerat
       }
       const result = outcome.kind === "handoff" ? { ok: true, message: "I've asked a team member to join this conversation.", ...(outcome.result as object | undefined) } : outcome.result;
       toolTrace.push({ id: call.id, name: call.name, args: call.args, result });
+      if (config.handoff.onActionFailure && call.name !== "escalate_to_human" && (result as { ok?: boolean } | null)?.ok === false && outcome.kind === "result") { const t = await escalateConversation(db, { workspaceId: ws, agentId: agent.id, conversationId }, `Action failed: ${call.name}`, config.handoff.slaFirstResponseMinutes); if (t.created) deps.publish?.("ws", ws, conversationId, { type: "ticket-created", ticketId: t.ticketId, conversationId, reason: "action_failure" }); yield emit({ type: "handoff", reason: "action_failure" }); }
       yield emit({ type: "tool-result", id: call.id, name: call.name, result });
       const ui = call.name === "show_ui" ? validateUi((result as { ui?: unknown } | null)?.ui) : null; if (ui) yield emit({ type: "ui", spec: ui });
       if (outcome.kind === "handoff") yield emit({ type: "handoff", reason: outcome.reason });

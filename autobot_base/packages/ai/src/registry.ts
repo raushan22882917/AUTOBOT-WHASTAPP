@@ -23,3 +23,12 @@ export function registryFromEnv(env: NodeJS.ProcessEnv = process.env, overrides:
     available: () => Object.entries(MODELS).filter(([id]) => overrides[id] ?? byProvider[(MODELS as Record<string, { provider: string }>)[id]!.provider]).map(([id, m]) => ({ id, label: m.label, tier: m.tier })),
   };
 }
+
+/** One-shot text completion through the registry (used by Backstage helpers). Returns null if the model is unavailable or is the demo model. */
+export async function completeText(providers: ProviderRegistry, model: string, system: string, user: string, maxTokens = 500): Promise<string | null> {
+  const provider = providers.forModel(model);
+  if (!provider || provider.name === "demo") return null;
+  let out = "";
+  for await (const ev of provider.stream({ model, system, messages: [{ role: "user", content: user }], temperature: 0.2, maxTokens })) if (ev.type === "text-delta") out += ev.text;
+  return out.trim() || null;
+}

@@ -1,5 +1,6 @@
 import type { Redis } from "ioredis";
 import type { Db } from "@agentbase/db";
+import { publisher } from "./realtime.js";
 import type { Embedder } from "@agentbase/ingest";
 import type { ProcedureEngine, ProviderRegistry, RuntimeDeps, ToolRuntime } from "@agentbase/ai";
 
@@ -44,4 +45,4 @@ export interface Deps {
   config: Config;
 }
 
-export const runtimeOf = (d: Deps): RuntimeDeps => ({ db: d.db, embedder: d.embedder, providers: d.providers, tools: d.tools, procedures: d.procedures });
+export const runtimeOf = (d: Deps): RuntimeDeps => ({ db: d.db, embedder: d.embedder, providers: d.providers, tools: d.tools, procedures: d.procedures, publish: publisher(d.redis) });
