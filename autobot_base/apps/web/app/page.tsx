@@ -91,14 +91,29 @@ export default function Home() {
           </div>
         </section>
 
+        <section className="s" id="india">
+          <div className="wrap">
+            <div className="s-head"><div className="eyebrow">Built for India</div><h2 className="h2">Pay in rupees. Talk in your customers’ language.</h2></div>
+            <div className="caps">
+              <div className="cap"><h3>WhatsApp first</h3><p>Answer on WhatsApp Cloud API, Telegram, Slack, email and voice with one agent, one knowledge base and one inbox.</p></div>
+              <div className="cap"><h3>Indian languages</h3><p>The chat widget speaks Hindi, Bengali, Tamil, Telugu, Marathi and Gujarati. Agents reply in your customer’s language when you enable it.</p></div>
+              <div className="cap"><h3>UPI, cards, netbanking</h3><p>Subscriptions and credit packs are paid through Razorpay in INR. No dollar billing or forex fees on your side.</p></div>
+              <div className="cap"><h3>GST invoices</h3><p>Save your GSTIN once. Every payment produces a tax invoice with CGST + SGST or IGST worked out from your state.</p></div>
+              <div className="cap"><h3>DPDP-ready tooling</h3><p>Consent notice, access and erasure with receipts, retention windows, and PII redaction that understands Aadhaar, PAN, GSTIN, UPI IDs and +91 numbers.</p></div>
+              <div className="cap"><h3>IST by default</h3><p>Business hours, dates and numbers follow Indian conventions (IST, 1,00,000-style grouping).</p></div>
+            </div>
+          </div>
+        </section>
+
         <section className="s" id="pricing">
           <div className="wrap">
-            <div className="s-head"><div className="eyebrow">Pricing</div><h2 className="h2">Simple pricing that scales with you</h2><p className="lead">Start free. Message credits are metered per model tier with a hard stop and a warning at 80%. Paid plans are enabled per deployment through Stripe.</p></div>
+            <div className="s-head"><div className="eyebrow">Pricing</div><h2 className="h2">Simple pricing in rupees</h2><p className="lead">Start free. Message credits are metered per model tier with a hard stop and a warning at 80%.</p></div>
             <div className="plans">
-              <div className="plan"><div><div className="eyebrow">Free</div><div className="price">$0</div><div className="per">100 credits / month</div></div><ul><li>2 agents, 10 sources</li><li>Widget, API and MCP</li><li>Roles, audit log, webhooks</li><li>Community support</li></ul><Link href="/signup" className="btn btn-ghost">Get started</Link></div>
-              <div className="plan hot"><div><div className="eyebrow">Pro</div><div className="price">Usage</div><div className="per">20,000 credits / month</div></div><ul><li>25 agents, 250 sources</li><li>All channels (Slack, WhatsApp, email, voice…)</li><li>Helpdesk inbox with SLAs</li><li>Priority support</li></ul><Link href="/signup" className="btn btn-primary">Get started</Link></div>
-              <div className="plan"><div><div className="eyebrow">Enterprise</div><div className="price">Custom</div><div className="per">tailored to your needs</div></div><ul><li>SSO / SAML</li><li>Custom retention</li><li>Dedicated support</li><li>HIPAA mode</li></ul><a href="mailto:hello@agentbase.dev" className="btn btn-ghost">Contact us</a></div>
+              <div className="plan"><div><div className="eyebrow">Free</div><div className="price">₹0</div><div className="per">100 credits / month</div></div><ul><li>2 agents, 10 sources</li><li>Widget, API and MCP</li><li>Roles, audit log, webhooks</li><li>Community support</li></ul><Link href="/signup" className="btn btn-ghost">Get started</Link></div>
+              <div className="plan hot"><div><div className="eyebrow">Standard</div><div className="price">₹3,999<span style={{ fontSize: 16, color: "var(--muted)" }}> /mo</span></div><div className="per">+ 18% GST · 4,000 credits / month</div></div><ul><li>5 agents, 50 sources</li><li>WhatsApp, Slack, Telegram, email</li><li>Helpdesk inbox with SLAs</li><li>GST invoices, pay by UPI or card</li></ul><Link href="/signup" className="btn btn-primary">Start free, upgrade anytime</Link></div>
+              <div className="plan"><div><div className="eyebrow">Pro</div><div className="price">₹11,999<span style={{ fontSize: 16, color: "var(--muted)" }}> /mo</span></div><div className="per">+ 18% GST · 20,000 credits / month</div></div><ul><li>25 agents, 250 sources</li><li>Voice and all channels</li><li>Advanced analytics and evals</li><li>Priority support</li></ul><Link href="/signup" className="btn btn-ghost">Get started</Link></div>
             </div>
+            <p className="hint" style={{ marginTop: 16 }}>Need more? Buy non-expiring credit packs (₹2,000 per 1,000 credits + GST), or contact us for Enterprise: SSO, custom retention, dedicated support. Prices are shown excluding GST and are billed in INR through Razorpay.</p>
           </div>
         </section>
 
@@ -113,7 +128,7 @@ export default function Home() {
           <div className="wrap"><h2>Put an agent to work on your content</h2><p>Create a workspace, add your first agent and start building.</p><Link href="/signup" className="btn btn-primary btn-lg">Get started free</Link></div>
         </section>
       </main>
-      <footer className="f"><div className="wrap f-in"><Logo /><nav><a href="#platform">Platform</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a><Link href="/login">Log in</Link></nav><span>© {new Date().getFullYear()} Agentbase</span></div></footer>
+      <footer className="f"><div className="wrap f-in"><Logo /><nav><a href="#platform">Platform</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a><Link href="/legal/dpdp">DPDP</Link><Link href="/login">Log in</Link></nav><span>© {new Date().getFullYear()} Agentbase</span></div></footer>
     </>
   );
 }

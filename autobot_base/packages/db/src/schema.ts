@@ -47,6 +47,12 @@ export const workspaces = pgTable("workspaces", {
   redactStorage: boolean("redact_storage").notNull().default(false),
   redactModel: boolean("redact_model").notNull().default(false),
   hipaaMode: boolean("hipaa_mode").notNull().default(false),
+  billingProvider: text("billing_provider"),
+  razorpaySubscriptionId: text("razorpay_subscription_id"),
+  gstin: text("gstin"),
+  legalName: text("legal_name"),
+  billingAddress: text("billing_address"),
+  billingStateCode: text("billing_state_code"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 export const members = pgTable(
@@ -407,5 +413,31 @@ export const deletionReceipts = pgTable("deletion_receipts", {
   subjectHash: text("subject_hash").notNull(),
   counts: jsonb("counts").notNull(),
   verified: boolean("verified").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const creditGrants = pgTable("credit_grants", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  workspaceId: uuid("workspace_id").notNull(),
+  credits: integer("credits").notNull(),
+  remaining: text("remaining").notNull(),
+  source: text("source").notNull(),
+  externalId: text("external_id"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+export const invoices = pgTable("invoices", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  workspaceId: uuid("workspace_id").notNull(),
+  number: text("number").notNull(),
+  provider: text("provider").notNull(),
+  externalId: text("external_id").notNull(),
+  description: text("description").notNull(),
+  basePaise: text("base_paise").notNull(),
+  cgstPaise: text("cgst_paise").notNull(),
+  sgstPaise: text("sgst_paise").notNull(),
+  igstPaise: text("igst_paise").notNull(),
+  totalPaise: text("total_paise").notNull(),
+  buyer: jsonb("buyer").notNull(),
+  seller: jsonb("seller").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });

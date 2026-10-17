@@ -14,6 +14,7 @@ import { registerHelpdeskRoutes } from "./helpdesk.js";
 import { registerChannelRoutes } from "./channels/routes.js";
 import { registerPlatformRoutes } from "./platform.js";
 import { registerMcpRoutes } from "./mcp.js";
+import { registerRazorpayRoutes } from "./razorpay.js";
 import { mfaToken, metricsMiddleware, registerSecurityRoutes, securityMiddleware } from "./security.js";
 import { registerOpenApiRoutes } from "./openapi.js";
 import { idempotency } from "./idempotency.js";
@@ -418,6 +419,7 @@ export function createApp(deps: Deps) {
   registerChannelRoutes(app, deps);
   registerPlatformRoutes(app, deps);
   registerMcpRoutes(app, deps);
+  registerRazorpayRoutes(app, deps);
   registerSecurityRoutes(app, deps);
   registerOpenApiRoutes(app, () => deps.config.publicUrl);
   registerPublicRoutes(app, deps);

@@ -59,13 +59,15 @@ export async function loadAgentConfig(db: Db, workspaceId: string, agentId: stri
   return { agent: a, config: AgentConfig.parse(merged) };
 }
 
-/** Monthly credits: usage vs. the lower of the plan allowance and the workspace spend cap. */
-export async function monthCredits(db: Db, workspaceId: string, agentId?: string): Promise<{ used: number; limit: number; agentUsed: number }> {
+/** Monthly credits: usage vs. (plan allowance + purchased top-up credits), further capped by the workspace spend cap. */
+export async function monthCredits(db: Db, workspaceId: string, agentId?: string): Promise<{ used: number; limit: number; planLimit: number; grants: number; agentUsed: number }> {
   return withTenant(db, { workspaceId }, async (tx) => {
     const [w] = await tx.select({ plan: schema.workspaces.plan, cap: schema.workspaces.spendCapCredits }).from(schema.workspaces).where(eq(schema.workspaces.id, workspaceId));
     const [u] = await tx.select({ n: sql<string>`coalesce(sum(credits), 0)`, a: sql<string>`coalesce(sum(credits) filter (where agent_id = ${agentId ?? null}::uuid), 0)` }).from(schema.usageEvents).where(sql`created_at >= date_trunc('month', now())`);
-    const planLimit = PLAN_LIMITS[(w?.plan ?? "free") as Plan].credits;
-    return { used: Number(u?.n ?? 0), limit: w?.cap != null ? Math.min(planLimit, w.cap) : planLimit, agentUsed: Number(u?.a ?? 0) };
+    const [g] = (await tx.execute(sql`SELECT coalesce(sum(remaining), 0) AS n FROM credit_grants WHERE remaining > 0`)) as unknown as { n: string }[];
+    const planLimit = PLAN_LIMITS[(w?.plan ?? "free") as Plan].credits; const grants = Number(g?.n ?? 0);
+    const total = planLimit + grants;
+    return { used: Number(u?.n ?? 0), limit: w?.cap != null ? Math.min(total, w.cap) : total, planLimit, grants, agentUsed: Number(u?.a ?? 0) };
   });
 }
 
@@ -281,6 +283,8 @@ export async function* runTurn(deps: RuntimeDeps, input: RunInput): AsyncGenerat
   const am = await withTenant(db, { workspaceId: ws }, async (tx) => {
     const [row] = await tx.insert(schema.messages).values({ workspaceId: ws, conversationId, role: "assistant", content: store(text), parts: { citations, toolTrace, ...(pendingCall ? { toolCalls: [pendingCall], pendingTool: true } : {}), retrieved: rt.chunks.map((c, i) => ({ index: i + 1, id: c.id, score: c.score, similarity: c.similarity })) }, model: usedModel, inputTokens: inTok, outputTokens: outTok, latencyMs: latency }).returning({ id: schema.messages.id });
     await tx.insert(schema.usageEvents).values({ workspaceId: ws, agentId: agent.id, conversationId, kind: "chat", model: usedModel, inputTokens: inTok, outputTokens: outTok, credits: String(spent), latencyMs: latency });
+    const overflow = Math.min(spent, Math.max(0, credits.used + spent - credits.planLimit)); // part of this turn beyond the plan allowance
+    if (overflow > 0) await tx.execute(sql`SELECT consume_grants(${ws}::uuid, ${overflow}::numeric)`);
     return row!;
   });
   yield emit({ type: "finish", messageId: am.id, reason, usage: { inputTokens: inTok, outputTokens: outTok, credits: spent }, creditsWarning: credits.used + spent >= credits.limit * 0.8 });

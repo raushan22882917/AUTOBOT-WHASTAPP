@@ -75,24 +75,47 @@ function Secrets({ ws }: { ws: Workspace }) {
   </div>;
 }
 
+const inr = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+const withGst = (paise: number) => Math.round(paise * 1.18);
+
 function Billing({ ws }: { ws: Workspace }) {
   const base = `/workspaces/${ws.id}`; const admin = isAdmin(ws.role);
-  const b = useAsync(() => api<{ plan: string; status: string; limits: Record<string, number | boolean>; credits: { used: number; limit: number; spend_cap: number | null }; billing_configured: boolean; has_customer: boolean }>("GET", `${base}/billing`), [base]);
+  const b = useAsync(() => api<{ plan: string; status: string; limits: Record<string, number | boolean>; credits: { used: number; limit: number; spend_cap: number | null }; credits_purchased: number; billing_configured: boolean; providers: { stripe: boolean; razorpay: boolean }; prices_inr: { standard: number; pro: number; gst_rate: number; packs: { key: string; credits: number; price: number }[] } }>("GET", `${base}/billing`), [base]);
   const u = useAsync(() => api<{ month: { credits: number; input_tokens: number; output_tokens: number; turns: number } }>("GET", `${base}/usage`), [base]);
-  const [err, setErr] = useState<string | null>(null);
+  const det = useAsync(() => (admin ? api<{ legal_name: string | null; gstin: string | null; address: string | null; state_code: string | null; states: Record<string, string> }>("GET", `${base}/billing/details`) : Promise.resolve(null)), [base]);
+  const inv = useAsync(() => (admin ? api<{ data: { id: string; number: string; description: string; total: string; created_at: string }[] }>("GET", `${base}/billing/invoices`) : Promise.resolve(null)), [base]);
+  const [err, setErr] = useState<string | null>(null); const [msg, setMsg] = useState<string | null>(null);
   if (!b.data) return <Loading />;
   const d = b.data; const pct = Math.min(100, Math.round((d.credits.used / Math.max(1, d.credits.limit)) * 100));
-  const go = async (path: string, body?: object) => { setErr(null); try { window.location.href = (await api<{ url: string }>("POST", `${base}/billing/${path}`, body)).url; } catch (x) { setErr((x as Error).message); } };
+  const pay = async (path: string, body: object) => { setErr(null); try { window.location.href = (await api<{ url: string }>("POST", `${base}/billing/razorpay/${path}`, body)).url; } catch (x) { setErr((x as Error).message); } };
+  const needsDetails = !det.data?.legal_name;
+  const plans = [{ key: "standard", name: "Standard", price: d.prices_inr.standard, credits: 4000, seats: 5 }, { key: "pro", name: "Pro", price: d.prices_inr.pro, credits: 20000, seats: 25 }];
   return <div className="stack">
-    <Err m={err} />
+    <Err m={err} />{msg && <Pill tone="ok">{msg}</Pill>}
     <Panel title={<>Plan <Pill tone="ok">{d.plan}</Pill> {d.status !== "active" && <Pill tone="bad">{d.status}</Pill>}</>}>
       <div style={{ background: "#000", border: "1px solid var(--border)", borderRadius: 8, height: 12, overflow: "hidden" }} role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}><div style={{ width: `${pct}%`, height: "100%", background: pct > 90 ? "var(--danger)" : pct > 80 ? "#f59e0b" : "#fff" }} /></div>
-      <p className="hint" style={{ marginTop: 8 }}>{d.credits.used.toFixed(0)} of {d.credits.limit.toLocaleString()} credits used this month{d.credits.spend_cap != null ? ` (spend cap ${d.credits.spend_cap})` : ""}. Chat stops at the limit; you get a warning at 80%.</p>
-      <dl className="kv" style={{ marginTop: 14 }}>{Object.entries(d.limits).map(([k, v]) => <><dt key={k}>{k}</dt><dd key={k + "v"}>{String(v)}</dd></>)}</dl>
-      {admin && <div className="row-actions" style={{ marginTop: 16 }}>{d.billing_configured ? <><button className="btn btn-primary" onClick={() => go("checkout", { plan: "standard" })}>Upgrade to Standard</button><button className="btn btn-ghost" onClick={() => go("checkout", { plan: "pro" })}>Upgrade to Pro</button>{d.has_customer && <button className="btn btn-ghost" onClick={() => go("portal")}>Billing portal</button>}</> : <span className="hint">Billing isn’t configured on this deployment (no Stripe keys).</span>}</div>}
+      <p className="hint" style={{ marginTop: 8 }}>{d.credits.used.toLocaleString("en-IN")} of {d.credits.limit.toLocaleString("en-IN")} credits used this month{d.credits_purchased ? ` (includes ${d.credits_purchased.toLocaleString("en-IN")} purchased, non-expiring)` : ""}. Chat stops at the limit; you get a warning at 80%.</p>
     </Panel>
+    {admin && <Panel title="GST billing details">
+      <form className="stack" onSubmit={async (e) => { e.preventDefault(); setErr(null); setMsg(null); const f = new FormData(e.currentTarget); try { await api("PATCH", `${base}/billing/details`, { legal_name: f.get("legal"), gstin: String(f.get("gstin") || ""), address: f.get("address"), ...(f.get("gstin") ? {} : { state_code: f.get("state") }) }); setMsg("Billing details saved"); void det.reload(); } catch (x) { setErr((x as Error).message); } }}>
+        <div className="grid2"><label className="field">Legal / business name<input className="input" name="legal" defaultValue={det.data?.legal_name ?? ""} required /></label><label className="field">GSTIN (optional)<input className="input" name="gstin" defaultValue={det.data?.gstin ?? ""} placeholder="27AAPFU0939F1ZV" pattern="[0-9A-Za-z]{15}" /></label></div>
+        <label className="field">Billing address<textarea className="input" name="address" defaultValue={det.data?.address ?? ""} required style={{ minHeight: 70 }} /></label>
+        <label className="field">State (needed if you have no GSTIN)<select className="input" name="state" defaultValue={det.data?.state_code ?? ""}><option value="">Select state…</option>{Object.entries(det.data?.states ?? {}).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+        <div><button className="btn btn-primary">Save details</button></div>
+        <p className="hint">Used to issue GST tax invoices: CGST + SGST within the same state as the seller, IGST otherwise.</p>
+      </form>
+    </Panel>}
+    {admin && d.providers.razorpay && <Panel title="Upgrade (INR, via Razorpay: UPI, cards, netbanking, wallets)">
+      <div className="grid2">{plans.map((p) => <div key={p.key} className="stat" style={{ display: "grid", gap: 6 }}><b>{inr(p.price)}<span style={{ fontSize: 13, color: "var(--muted)" }}> /month + 18% GST</span></b><span>{p.name}: {p.credits.toLocaleString("en-IN")} credits, {p.seats} seats</span><span className="hint">You pay {inr(withGst(p.price))} per month</span><div><button className="btn btn-primary btn-sm" disabled={needsDetails || d.plan === p.key} onClick={() => pay("subscribe", { plan: p.key })}>{d.plan === p.key ? "Current plan" : `Subscribe to ${p.name}`}</button></div></div>)}</div>
+      {needsDetails && <p className="hint" style={{ marginTop: 10 }}>Add your billing details above first.</p>}
+    </Panel>}
+    {admin && d.providers.razorpay && <Panel title="Buy credits (never expire)">
+      <div className="grid2">{d.prices_inr.packs.map((p) => <div key={p.key} className="stat" style={{ display: "grid", gap: 6 }}><b>{p.credits.toLocaleString("en-IN")} credits</b><span>{inr(p.price)} + 18% GST = {inr(withGst(p.price))}</span><div><button className="btn btn-ghost btn-sm" disabled={needsDetails} onClick={() => pay("topup", { pack: p.key })}>Buy with Razorpay</button></div></div>)}</div>
+    </Panel>}
+    {admin && !d.providers.razorpay && <Panel title="Payments"><p className="hint">Razorpay isn’t configured on this deployment (set RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET and the plan IDs).</p></Panel>}
     {admin && <Panel title="Spend cap"><form className="form-row" onSubmit={async (e) => { e.preventDefault(); const v = String(new FormData(e.currentTarget).get("cap") ?? "").trim(); try { await api("PATCH", `${base}/billing/spend-cap`, { credits: v ? Number(v) : null }); void b.reload(); } catch (x) { setErr((x as Error).message); } }}><input className="input" name="cap" type="number" min={0} defaultValue={d.credits.spend_cap ?? ""} placeholder="No cap" style={{ maxWidth: 200 }} /><button className="btn btn-ghost">Set monthly cap (credits)</button></form></Panel>}
-    {u.data && <div className="grid4"><div className="stat"><b>{u.data.month.turns}</b><span>Answers this month</span></div><div className="stat"><b>{u.data.month.credits}</b><span>Credits</span></div><div className="stat"><b>{u.data.month.input_tokens.toLocaleString()}</b><span>Input tokens</span></div><div className="stat"><b>{u.data.month.output_tokens.toLocaleString()}</b><span>Output tokens</span></div></div>}
+    {admin && <Panel title="GST invoices" pad={false}>{!inv.data ? <Loading /> : inv.data.data.length === 0 ? <Empty>No invoices yet.</Empty> : <table className="table"><tbody>{inv.data.data.map((i) => <tr key={i.id}><td>{i.number}</td><td>{i.description}</td><td>{i.total}</td><td>{new Date(i.created_at).toLocaleDateString("en-IN")}</td><td style={{ textAlign: "right" }}><a className="btn btn-ghost btn-sm" href={`/api/v1${base}/billing/invoices/${i.id}/html`} target="_blank" rel="noreferrer">View / print</a></td></tr>)}</tbody></table>}</Panel>}
+    {u.data && <div className="grid4"><div className="stat"><b>{u.data.month.turns.toLocaleString("en-IN")}</b><span>Answers this month</span></div><div className="stat"><b>{u.data.month.credits}</b><span>Credits</span></div><div className="stat"><b>{u.data.month.input_tokens.toLocaleString("en-IN")}</b><span>Input tokens</span></div><div className="stat"><b>{u.data.month.output_tokens.toLocaleString("en-IN")}</b><span>Output tokens</span></div></div>}
   </div>;
 }
 

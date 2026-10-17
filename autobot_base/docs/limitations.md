@@ -4,6 +4,7 @@ Honest list. "Built" = code + automated tests against a real Postgres/Redis; "No
 
 ## Not live-tested (no credentials/accounts in the build environment)
 - LLM providers (Anthropic, OpenAI-compatible, Gemini via OpenAI-compat): stream/tool parsing is tested against recorded-style fixtures only. OpenAI-compatible embeddings likewise.
+- Razorpay (subscriptions, payment links, webhooks) and GST invoices: tested against a local mock only; no e-invoicing (IRN); invoice layout needs CA review; widget translations in Indian languages are machine-written.
 - Slack, WhatsApp, Messenger/Instagram, Telegram, Resend email, Twilio, Stripe, Turnstile: request/response formats and signature schemes are tested against local mock servers.
 - Docker image builds were verified only through Railway's builder; `docker compose up` was not run end-to-end locally.
 - WordPress plugin and Shopify snippet: not installed in a live store.

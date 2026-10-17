@@ -32,6 +32,7 @@ export interface Config {
   channelSync?: boolean;
   metricsToken?: string;
   reportError?: (err: unknown, ctx: { requestId: string; path: string }) => void;
+  razorpay?: import("./razorpay.js").RazorpayConfig;
   stripe?: import("./platform.js").StripeConfig;
   webhookFetch?: import("@agentbase/ingest").SafeFetchOptions;
   /** Public base URL of this API (used to build embed snippets). */

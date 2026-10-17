@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useState } from "react";
 
-const LINKS = [["Platform", "#platform"], ["How it works", "#how"], ["Capabilities", "#capabilities"], ["Pricing", "#pricing"], ["FAQ", "#faq"]] as const;
+const LINKS = [["Platform", "#platform"], ["How it works", "#how"], ["Capabilities", "#capabilities"], ["India", "#india"], ["Pricing", "#pricing"], ["FAQ", "#faq"]] as const;
 
 export function Logo() {
   return <Link href="/" className="logo"><i aria-hidden /> Agentbase</Link>;

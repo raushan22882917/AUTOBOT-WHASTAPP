@@ -37,7 +37,7 @@ pnpm typecheck && pnpm lint && pnpm test && pnpm build
 Suites: unit (parsing, chunking, fusion, schema validation, permissions, crypto, PII), integration against real Postgres/Redis (API, tenant isolation, ingestion, runtime, actions, helpdesk, channels, platform, privacy), contract (OpenAPI ⇄ registered routes + response schemas), security (SSRF incl. rebinding/redirects, prompt-injection, XSS corpus, authz, rate limits, idempotency, signatures), provider wire-format fixtures.
 
 ## Docs
-[Architecture](docs/architecture.md) · [Security model](docs/security-model.md) · [Runbook](docs/runbook.md) · [Self-hosting](docs/self-hosting.md) · [SLOs](docs/slos.md) · [Sub-processors](docs/subprocessors.md) · [Limitations](docs/limitations.md) · [Zapier/Make](docs/zapier-make.md)
+[Architecture](docs/architecture.md) · [Security model](docs/security-model.md) · [Runbook](docs/runbook.md) · [Self-hosting](docs/self-hosting.md) · [SLOs](docs/slos.md) · [Sub-processors](docs/subprocessors.md) · [Limitations](docs/limitations.md) · [Zapier/Make](docs/zapier-make.md) · [India: Razorpay, GST, DPDP](docs/india-razorpay.md)
 
 ## Deployment
 Railway: see [docs/self-hosting.md](docs/self-hosting.md). `scripts/gen-dockerfiles.sh` regenerates the per-service Dockerfiles.

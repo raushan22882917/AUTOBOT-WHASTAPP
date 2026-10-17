@@ -140,6 +140,13 @@ const ops: Op[] = [
   { m: "patch", p: `${W}/billing/spend-cap`, tag: "Billing", s: "Set a monthly credit spend cap", scope: "apikeys:manage" },
   { m: "post", p: `${W}/billing/checkout`, tag: "Billing", s: "Start a Stripe Checkout session", scope: "apikeys:manage" },
   { m: "post", p: `${W}/billing/portal`, tag: "Billing", s: "Open the Stripe billing portal", scope: "apikeys:manage" },
+  { m: "get", p: `${W}/billing/details`, tag: "Billing", s: "GST billing details", scope: "apikeys:manage" },
+  { m: "patch", p: `${W}/billing/details`, tag: "Billing", s: "Set legal name, GSTIN, address, state", scope: "apikeys:manage" },
+  { m: "post", p: `${W}/billing/razorpay/subscribe`, tag: "Billing", s: "Start a Razorpay subscription (INR, UPI/cards/netbanking)", scope: "apikeys:manage" },
+  { m: "post", p: `${W}/billing/razorpay/topup`, tag: "Billing", s: "Buy a credit pack via Razorpay payment link", scope: "apikeys:manage" },
+  { m: "get", p: `${W}/billing/invoices`, tag: "Billing", s: "GST invoices", scope: "apikeys:manage" },
+  { m: "get", p: `${W}/billing/invoices/{id}/html`, tag: "Billing", s: "Printable GST tax invoice", scope: "apikeys:manage" },
+  { m: "post", p: "/billing/razorpay-webhook", tag: "Billing", s: "Razorpay webhook receiver", public: true },
   { m: "post", p: "/billing/stripe-webhook", tag: "Billing", s: "Stripe webhook receiver", public: true },
   { m: "post", p: "/mcp", tag: "MCP", s: "Model Context Protocol endpoint (JSON-RPC 2.0, Bearer API key)" },
   // public widget API

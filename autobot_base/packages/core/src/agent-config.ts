@@ -39,7 +39,7 @@ export const AgentConfig = z.object({
   minSimilarity: z.number().min(0).max(1).default(0.2),
   avatarUrl: z.string().url().max(500).nullable().default(null),
   handoff: HandoffRules.default({}),
-  businessHours: z.object({ timezone: z.string().max(60), days: z.array(z.number().int().min(0).max(6)), start: z.string().regex(/^\d\d:\d\d$/), end: z.string().regex(/^\d\d:\d\d$/) }).nullable().default(null),
+  businessHours: z.object({ timezone: z.string().max(60).default("Asia/Kolkata"), days: z.array(z.number().int().min(0).max(6)), start: z.string().regex(/^\d\d:\d\d$/), end: z.string().regex(/^\d\d:\d\d$/) }).nullable().default(null),
   theme: z.object({ primary: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#111111"), position: z.enum(["right", "left"]).default("right"), title: z.string().max(60).default("Chat with us"), dark: z.boolean().default(false) }).default({}),
   allowedOrigins: z.array(z.string().max(200)).max(20).default([]),
 });
