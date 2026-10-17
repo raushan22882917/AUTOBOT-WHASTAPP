@@ -25,6 +25,11 @@ export interface Config {
   signingKey: string;
   /** 32-byte KEK for secret envelope encryption (base64 in env). */
   masterKey: Buffer;
+  /** Override provider API hosts (tests / regional endpoints), e.g. { "api.telegram.org": "http://localhost:9" }. */
+  channelBases?: Record<string, string>;
+  channelFetch?: import("@agentbase/ingest").SafeFetchOptions;
+  /** Process channel webhooks inline (tests) instead of acknowledging first. */
+  channelSync?: boolean;
   /** Public base URL of this API (used to build embed snippets). */
   publicUrl: string;
 }
@@ -34,6 +39,9 @@ export interface Jobs {
 }
 
 export interface Deps {
+  /** Set by the channels module: pushes a human reply into the customer's original channel. */
+  deliverToChannel?: (workspaceId: string, conversationId: string, text: string) => Promise<boolean>;
+  emit?: (event: string, workspaceId: string, payload: Record<string, unknown>) => Promise<void>;
   jobs: Jobs;
   embedder: Embedder;
   providers: ProviderRegistry;

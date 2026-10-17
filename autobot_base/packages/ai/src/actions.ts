@@ -79,6 +79,15 @@ const secretNames = (h: HttpActionConfig): string[] => {
 const MAX_RESULT = 4000;
 const redact = (s: string, secrets: string[]) => secrets.reduce((acc, sec) => (sec.length >= 6 ? acc.split(sec).join("[redacted]") : acc), s);
 
+/** Decrypts the named workspace secrets (server-side only). */
+export async function loadSecrets(db: Db, masterKey: Buffer, ws: string, names: string[]): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  if (!names.length) return out;
+  const rows = await withTenant(db, { workspaceId: ws }, (tx) => tx.select({ name: schema.secrets.name, envelope: schema.secrets.envelope }).from(schema.secrets));
+  for (const r of rows) if (names.includes(r.name)) out[r.name] = decryptSecret(masterKey, r.envelope as Envelope, ws);
+  return out;
+}
+
 export async function runHttpAction(deps: ActionDeps, ws: string, h: HttpActionConfig, args: Record<string, unknown>): Promise<{ ok: boolean; status?: number; data?: unknown; error?: string }> {
   const secrets: Record<string, string> = {};
   const names = secretNames(h);

@@ -331,3 +331,33 @@ export const cannedReplies = pgTable("canned_replies", {
   body: text("body").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const channels = pgTable("channels", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  workspaceId: uuid("workspace_id").notNull(),
+  agentId: uuid("agent_id").notNull(),
+  type: text("type").notNull(),
+  name: text("name").notNull(),
+  config: jsonb("config").notNull().default({}),
+  webhookToken: text("webhook_token").notNull(),
+  enabled: boolean("enabled").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+export const channelThreads = pgTable("channel_threads", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  workspaceId: uuid("workspace_id").notNull(),
+  channelId: uuid("channel_id").notNull(),
+  externalId: text("external_id").notNull(),
+  externalUser: text("external_user").notNull(),
+  conversationId: uuid("conversation_id").notNull(),
+  meta: jsonb("meta").notNull().default({}),
+});
+export const channelEvents = pgTable("channel_events", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  workspaceId: uuid("workspace_id").notNull(),
+  channelId: uuid("channel_id").notNull(),
+  direction: text("direction").notNull(),
+  status: text("status").notNull(),
+  error: text("error"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});

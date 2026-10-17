@@ -138,6 +138,7 @@ export function registerHelpdeskRoutes(app: Hono<Env>, deps: Deps) {
     if (m === "missing") throw new AppError("not_found", "Conversation not found");
     if (m === "not_handoff") throw new AppError("conflict", "Take over the conversation before replying as a human");
     pub("conv", wid, id, { type: "human-message", id: m.id, text: b.text });
+    if (deps.deliverToChannel) await deps.deliverToChannel(wid, id, b.text).catch((e) => console.error(JSON.stringify({ level: "error", msg: "channel delivery failed", err: String(e) })));
     pub("ws", wid, id, { type: "human-message", conversationId: id, id: m.id });
     return c.json({ message: { id: m.id } }, 201);
   });
