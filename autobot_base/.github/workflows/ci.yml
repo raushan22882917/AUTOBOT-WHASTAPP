@@ -1,0 +1,33 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env: { POSTGRES_USER: agentbase, POSTGRES_PASSWORD: agentbase, POSTGRES_DB: agentbase }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U agentbase" --health-interval 3s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 3s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL_OWNER: postgres://agentbase:agentbase@localhost:5432/agentbase
+      REDIS_URL: redis://localhost:6379
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm build
+      - run: pnpm audit
+      # Migration check: a fresh database migrates cleanly and re-running is a no-op.
+      - run: pnpm db:migrate && pnpm db:migrate

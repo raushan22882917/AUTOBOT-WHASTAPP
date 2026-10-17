@@ -1,0 +1,9 @@
+{
+  "name": "@agentbase/widget",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": { "typecheck": "tsc -p .", "test": "vitest run --passWithNoTests" },
+  "devDependencies": { "typescript": "^5.7.2", "vitest": "^2.1.8" }
+}

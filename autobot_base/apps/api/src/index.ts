@@ -1,0 +1,34 @@
+import { serve } from "@hono/node-server";
+import { Redis } from "ioredis";
+import { createDb } from "@agentbase/db";
+import { createApp } from "./app.js";
+import { consoleMailer } from "./deps.js";
+
+const need = (k: string) => {
+  const v = process.env[k];
+  if (!v) throw new Error(`${k} is required`);
+  return v;
+};
+const prod = process.env.NODE_ENV === "production";
+if (prod && process.env.MAIL_TRANSPORT === "console") throw new Error("MAIL_TRANSPORT=console is not allowed in production");
+
+const { db, close } = createDb(need("DATABASE_URL"));
+const redis = new Redis(need("REDIS_URL"), { maxRetriesPerRequest: 2 });
+const app = createApp({
+  db, redis, mailer: consoleMailer,
+  config: { webOrigin: process.env.WEB_ORIGIN ?? "http://localhost:3000", secureCookies: prod, apiKeyRatePerMin: 600 },
+});
+
+const server = serve({ fetch: app.fetch, port: Number(process.env.API_PORT ?? 4000) });
+console.log(JSON.stringify({ level: "info", msg: "api listening", port: process.env.API_PORT ?? 4000 }));
+
+let stopping = false;
+async function shutdown() {
+  if (stopping) return;
+  stopping = true;
+  server.close();
+  await Promise.allSettled([close(), redis.quit()]);
+  process.exit(0);
+}
+process.on("SIGTERM", shutdown);
+process.on("SIGINT", shutdown);
