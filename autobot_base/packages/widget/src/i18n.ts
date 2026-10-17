@@ -1,6 +1,6 @@
 export interface Strings { placeholder: string; send: string; close: string; open: string; typing: string; sources: string; helpful: string; notHelpful: string; handoff: string; error: string; retry: string; confirm: string; cancel: string; poweredBy: string; newChat: string }
 
-const en: Strings = { placeholder: "Type your message…", send: "Send", close: "Close chat", open: "Open chat", typing: "Typing…", sources: "Sources", helpful: "Helpful", notHelpful: "Not helpful", handoff: "A team member will join this conversation shortly.", error: "Something went wrong. Please try again.", retry: "Retry", confirm: "Confirm", cancel: "Cancel", poweredBy: "Powered by Agentbase", newChat: "New chat" };
+const en: Strings = { placeholder: "Type your message…", send: "Send", close: "Close chat", open: "Open chat", typing: "Typing…", sources: "Sources", helpful: "Helpful", notHelpful: "Not helpful", handoff: "A team member will join this conversation shortly.", error: "Something went wrong. Please try again.", retry: "Retry", confirm: "Confirm", cancel: "Cancel", poweredBy: "Powered by Convoro", newChat: "New chat" };
 export const STRINGS: Record<string, Strings> = {
   en,
   es: { ...en, placeholder: "Escribe tu mensaje…", send: "Enviar", close: "Cerrar chat", open: "Abrir chat", typing: "Escribiendo…", sources: "Fuentes", helpful: "Útil", notHelpful: "No útil", handoff: "Un miembro del equipo se unirá en breve.", error: "Algo salió mal. Inténtalo de nuevo.", retry: "Reintentar", confirm: "Confirmar", cancel: "Cancelar", newChat: "Nuevo chat" },

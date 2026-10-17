@@ -6,7 +6,7 @@ import { cors } from "hono/cors";
 import { streamSSE } from "hono/streaming";
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import { AgentConfig, AppError } from "@agentbase/core";
+import { AgentConfig, AppError, canPublishPublicly } from "@agentbase/core";
 import { runTurn } from "@agentbase/ai";
 import { schema, withTenant } from "@agentbase/db";
 import { runtimeOf, type Deps } from "./deps.js";
@@ -30,8 +30,11 @@ async function resolveAgent(deps: Deps, key: string) {
   const r = (await deps.db.execute(sql`SELECT agent_id, ws_id, identity_secret FROM agent_by_public_key(${key})`)) as unknown as { agent_id: string; ws_id: string; identity_secret: string }[];
   const row = r[0];
   if (!row) throw new AppError("not_found", "Agent not found");
-  const [a] = await withTenant(deps.db, { workspaceId: row.ws_id }, (tx) => tx.select({ name: schema.agents.name, config: schema.agents.config, instructions: schema.agents.instructions }).from(schema.agents).where(eq(schema.agents.id, row.agent_id)));
+  const [a] = await withTenant(deps.db, { workspaceId: row.ws_id }, (tx) => tx.select({ name: schema.agents.name, config: schema.agents.config, instructions: schema.agents.instructions, published: schema.agents.published }).from(schema.agents).where(eq(schema.agents.id, row.agent_id)));
   if (!a) throw new AppError("not_found", "Agent not found");
+  // Public surfaces serve only published agents on paid (or complimentary) workspaces; a downgrade stops public use immediately.
+  const [w] = await withTenant(deps.db, { workspaceId: row.ws_id }, (tx) => tx.select({ plan: schema.workspaces.plan, planStatus: schema.workspaces.planStatus, slug: schema.workspaces.slug }).from(schema.workspaces).where(eq(schema.workspaces.id, row.ws_id)));
+  if (!a.published || !w || !canPublishPublicly(w, deps.config.complimentarySlugs)) throw new AppError("not_found", "This agent is not available");
   return { agentId: row.agent_id, workspaceId: row.ws_id, identitySecret: row.identity_secret, name: a.name, config: AgentConfig.parse({ instructions: a.instructions, ...(a.config as object) }) };
 }
 

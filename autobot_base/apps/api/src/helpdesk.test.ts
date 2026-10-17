@@ -25,6 +25,13 @@ async function call(method: string, path: string, o: { body?: unknown; cookie?: 
   const text = await res.text(); let json: Json = {}; try { json = text ? JSON.parse(text) : {}; } catch { /* sse */ }
   return { status: res.status, json, text, cookie: res.headers.get("set-cookie")?.split(";")[0] };
 }
+
+async function goPublic(db_: typeof db, wid: string, aid: string, base: string, cookie: string) {
+  await withTenant(db_, { workspaceId: wid }, (tx) => tx.execute(sql`UPDATE workspaces SET plan = 'standard' WHERE id = ${wid}::uuid`));
+  const r = await app.request(`${base}/agents/${aid}/publish`, { method: "POST", headers: { cookie, origin: ORIGIN } });
+  if (r.status !== 200) throw new Error("publish failed " + r.status);
+}
+
 let n = 0;
 async function signup(label: string) { const email = `${label}${++n}@example.com`; const r = await call("POST", "/v1/auth/signup", { body: { email, password: "correct-horse-battery" } }); return { email, cookie: r.cookie!, id: r.json.user.id as string }; }
 async function setup(handoff: object = {}) {
@@ -35,6 +42,7 @@ async function setup(handoff: object = {}) {
   await call("PATCH", `${b}/agents/${aid}`, { cookie: owner.cookie, body: { config: { handoff } } });
   await call("POST", `${b}/agents/${aid}/sources`, { cookie: owner.cookie, body: { type: "text", title: "KB", text: "Our refund policy allows returns within thirty days of purchase for unused items." } });
   await Promise.all(pending.splice(0));
+  await goPublic(db, wid, aid, b, owner.cookie);
   const agentKey = (await call("GET", `${b}/agents/${aid}`, { cookie: owner.cookie })).json.agent.publicKey as string;
   const chat = (message: string, conversation_id?: string) => call("POST", `${b}/agents/${aid}/chat`, { cookie: owner.cookie, body: { message, conversation_id } });
   return { owner, wid, aid, b, chat, agentKey };

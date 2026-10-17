@@ -3,7 +3,7 @@ import { useState } from "react";
 
 const CATS = ["All", "General", "Security", "Product"] as const;
 const FAQ: { c: (typeof CATS)[number]; q: string; a: string }[] = [
-  { c: "General", q: "What is Agentbase?", a: "A platform for building AI support and sales agents trained on your own content. Agents answer with citations, take actions through your APIs and hand conversations to your team when needed." },
+  { c: "General", q: "What is Convoro?", a: "A platform for building AI support and sales agents trained on your own content. Agents answer with citations, take actions through your APIs and hand conversations to your team when needed." },
   { c: "Product", q: "What sources can I train an agent on?", a: "Text, Q&A pairs, URLs, website crawls and uploaded files. Ingestion runs in the background with progress and per-source errors." },
   { c: "Product", q: "Will the agent make things up?", a: "Answers are grounded in retrieved passages and cite them. When nothing relevant is found, the agent falls back to your configured message or escalates." },
   { c: "Security", q: "How is customer data isolated?", a: "Every tenant table carries a workspace id and is protected by Postgres row-level security. The application connects as a restricted role that sees no rows without a tenant context." },

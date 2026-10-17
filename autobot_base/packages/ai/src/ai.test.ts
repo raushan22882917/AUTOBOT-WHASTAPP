@@ -32,6 +32,10 @@ describe("demo provider", () => {
     const ev = await collect(demoProvider.stream({ ...req, system: sys("Shipping takes three to five business days to most places."), messages: [{ role: "user", content: "how long is shipping" }] }));
     expect(ev.filter((e) => e.type === "text-delta").map((e) => (e as { text: string }).text).join("")).toMatch(/three to five business days.*\[1\]/);
   });
+  it("understands intent synonyms (cost -> pricing)", async () => {
+    const ev = await collect(demoProvider.stream({ ...req, system: sys("Pricing: free plan, Pro $12 and Business $25 per user per month, billed yearly."), messages: [{ role: "user", content: "How much does it cost?" }] }));
+    expect(ev.filter((e) => e.type === "text-delta").map((e) => (e as { text: string }).text).join("")).toMatch(/Pro \$12/);
+  });
   it("calls escalate_to_human only when tools include it and the user asks", async () => {
     const tools = [{ name: "escalate_to_human", description: "", parameters: {} }];
     expect((await collect(demoProvider.stream({ ...req, tools, messages: [{ role: "user", content: "let me talk to a human" }] }))).some((e) => e.type === "tool-call")).toBe(true);

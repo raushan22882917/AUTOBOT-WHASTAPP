@@ -49,4 +49,4 @@ export const canWriteAgents = (r: Role) => isAdmin(r) || r === "agent_editor";
 export const canWorkInbox = (r: Role) => isAdmin(r) || r === "support_agent";
 export const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 38);
 
-export interface Agent { id: string; name: string; instructions: string; config: Record<string, any>; version: number; publicKey: string; updatedAt: string } // eslint-disable-line @typescript-eslint/no-explicit-any
+export interface Agent { id: string; name: string; instructions: string; config: Record<string, any>; version: number; published?: boolean; publicKey: string; updatedAt: string } // eslint-disable-line @typescript-eslint/no-explicit-any

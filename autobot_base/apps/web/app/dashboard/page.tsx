@@ -9,6 +9,7 @@ import { Channels } from "./channels";
 import { Conversations } from "./conversations";
 import { Inbox } from "./inbox";
 import { Settings } from "./settings";
+import { Wizard } from "./wizard";
 import { CommandPalette, type Cmd } from "./cmdk";
 import { ToastProvider } from "./toast";
 import { Err, useHash } from "./ui";
@@ -21,7 +22,7 @@ export default function Dashboard() {
   const [wsId, setWsId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [parts, go] = useHash();
-  const [rail, setRail] = useState(false); const [palette, setPalette] = useState(false); const [openTickets, setOpenTickets] = useState(0); const [agentList, setAgentList] = useState<{ id: string; name: string }[]>([]);
+  const [rail, setRail] = useState(false); const [palette, setPalette] = useState(false); const [openTickets, setOpenTickets] = useState(0); const [agentsLoaded, setAgentsLoaded] = useState(false); const [agentList, setAgentList] = useState<{ id: string; name: string }[]>([]);
   useEffect(() => { try { setRail(localStorage.getItem("ab_rail") === "1"); } catch { /* ignore */ } }, []);
   useEffect(() => { const h = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setPalette((p) => !p); } }; window.addEventListener("keydown", h); return () => window.removeEventListener("keydown", h); }, []);
 
@@ -37,7 +38,7 @@ export default function Dashboard() {
   async function createWs(e: FormEvent<HTMLFormElement>) {
     e.preventDefault(); setError(null);
     const f = new FormData(e.currentTarget); const name = String(f.get("name"));
-    try { const r = await api<{ workspace: { id: string } }>("POST", "/workspaces", { name, slug: String(f.get("slug") || slugify(name)) }); await refresh(r.workspace.id); go("agents"); }
+    try { const r = await api<{ workspace: { id: string } }>("POST", "/workspaces", { name, slug: String(f.get("slug") || slugify(name)) }); await refresh(r.workspace.id); go("onboarding"); }
     catch (x) { setError((x as Error).message); }
   }
   async function accept(e: FormEvent<HTMLFormElement>) {
@@ -47,9 +48,12 @@ export default function Dashboard() {
   }
   useEffect(() => {
     if (!wsId) return; let alive = true;
-    const tick = async () => { try { const [t, a] = await Promise.all([api<{ data: unknown[] }>("GET", `/workspaces/${wsId}/tickets?status=open`), api<{ data: { id: string; name: string }[] }>("GET", `/workspaces/${wsId}/agents?limit=50`)]); if (alive) { setOpenTickets(t.data.length); setAgentList(a.data); } } catch { /* ignore */ } };
+    const tick = async () => { try { const [t, a] = await Promise.all([api<{ data: unknown[] }>("GET", `/workspaces/${wsId}/tickets?status=open`), api<{ data: { id: string; name: string }[] }>("GET", `/workspaces/${wsId}/agents?limit=50`)]); if (alive) { setOpenTickets(t.data.length); setAgentList(a.data); setAgentsLoaded(true); } } catch { /* ignore */ } };
     void tick(); const i = setInterval(tick, 30_000); return () => { alive = false; clearInterval(i); };
   }, [wsId]);
+  const wizDone = (id: string) => { try { return localStorage.getItem(`ab_wiz_done_${id}`) === "1"; } catch { return true; } };
+  useEffect(() => { setAgentsLoaded(false); }, [wsId]);
+  useEffect(() => { if (wsId && agentsLoaded && agentList.length === 0 && !wizDone(wsId) && parts.length === 0) go("onboarding"); }, [wsId, agentsLoaded, agentList.length, parts.length]);
   async function logout() { await api("POST", "/auth/logout").catch(() => {}); window.location.href = "/"; }
 
   if (!list || !me) return <div className="auth"><p style={{ color: "var(--muted)" }}>{error ?? "Loading…"}</p></div>;
@@ -77,6 +81,7 @@ export default function Dashboard() {
     ...NAV.map(([k, l, i]) => ({ id: `nav-${k}`, label: l, group: "Go to", icon: i, run: () => go(k) })),
     ...["members", "keys", "webhooks", "secrets", "billing", "privacy", "security", "audit", "leads"].map((t) => ({ id: `set-${t}`, label: `Settings: ${t}`, group: "Settings", icon: "settings", run: () => go(`settings/${t}`) })),
     ...agentList.flatMap((a) => [{ id: `a-${a.id}`, label: `Agent: ${a.name}`, group: "Agents", icon: "agents", run: () => go(`agents/${a.id}/playground`) }, { id: `ak-${a.id}`, label: `${a.name}: Knowledge`, group: "Agents", icon: "book", run: () => go(`agents/${a.id}/knowledge`) }, { id: `ac-${a.id}`, label: `${a.name}: Config`, group: "Agents", icon: "settings", run: () => go(`agents/${a.id}/config`) }]),
+    { id: "setup", label: "Open the guided setup", group: "Actions", icon: "sparkle", run: () => go("onboarding") },
     { id: "new-agent", label: "Create a new agent", group: "Actions", icon: "plus", run: () => go("agents") },
     { id: "docs", label: "Open API reference (OpenAPI)", group: "Actions", icon: "code", run: () => window.open("/api/openapi.json", "_blank") },
     { id: "logout", label: "Log out", group: "Actions", icon: "x", run: () => void logout() },
@@ -94,9 +99,11 @@ export default function Dashboard() {
           <nav aria-label="Workspace">
             {NAV.map(([k, label, icon]) => <button key={k} aria-current={section === k ? "page" : undefined} onClick={() => go(k)} title={label}><Icon name={icon} /><span className="lbl">{label}</span>{k === "inbox" && openTickets > 0 && <span className="count">{openTickets}</span>}</button>)}
           </nav>
+          {!wizDone(ws.id) && section !== "onboarding" && <button className="btn btn-accent btn-sm lbl" onClick={() => go("onboarding")}>Guided setup</button>}
           <div className="foot"><span>{me.email}</span><span>Role: {ws.role}{canWorkInbox(ws.role) ? "" : " (read-only inbox)"}</span><button className="btn btn-ghost btn-sm" onClick={logout}>Log out</button></div>
         </aside>
         <main className="main" id="main" style={{ maxWidth: 1240 }}>
+          {section === "onboarding" && <Wizard key={ws.id} ws={ws} go={go} onDone={() => { try { localStorage.setItem(`ab_wiz_done_${ws.id}`, "1"); } catch { /* ignore */ } }} />}
           {section === "agents" && (parts[1] ? <AgentPage key={`${ws.id}-${parts[1]}`} ws={ws} id={parts[1]} tab={parts[2] ?? "playground"} go={go} /> : <AgentsList key={ws.id} ws={ws} open={(id) => go(`agents/${id}/playground`)} go={go} />)}
           {section === "inbox" && <Inbox key={ws.id} ws={ws} meId={me.id} />}
           {section === "conversations" && <Conversations key={ws.id} ws={ws} />}

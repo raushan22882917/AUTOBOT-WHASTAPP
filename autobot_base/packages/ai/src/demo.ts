@@ -1,4 +1,4 @@
-import { tokenize } from "@agentbase/ingest";
+import { synonymsOf, tokenize } from "@agentbase/ingest";
 import type { LlmEvent, LlmProvider, LlmRequest } from "./types.js";
 
 const approxTokens = (s: string) => Math.ceil(s.length / 4);
@@ -38,7 +38,7 @@ export const demoProvider: LlmProvider = {
     }
 
     const blocks = [...req.system.matchAll(/<source id="(\d+)"[^>]*>\n?([\s\S]*?)<\/source>/g)].map((m) => ({ id: m[1]!, text: m[2]! }));
-    const qt = new Set(tokenize(q));
+    const base = tokenize(q); const qt = new Set(base.flatMap((t) => [...synonymsOf(t)]));
     const scored: { id: string; s: string; score: number }[] = [];
     for (const b of blocks) for (const s of b.text.split(/(?<=[.!?])\s+|\n+/).map((x) => x.trim()).filter((x) => x.length > 15)) {
       const st = tokenize(s); const hit = st.filter((t) => qt.has(t)).length;

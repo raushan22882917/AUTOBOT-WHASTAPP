@@ -109,7 +109,7 @@ export default function Home() {
 
         <section className="s" id="faq">
           <div className="wrap faq-wrap">
-            <Reveal><div><div className="eyebrow">FAQ</div><h2 className="h2">Frequently asked questions</h2><p className="lead" style={{ marginTop: 14 }}>Everything you need to know about Agentbase.</p></div></Reveal>
+            <Reveal><div><div className="eyebrow">FAQ</div><h2 className="h2">Frequently asked questions</h2><p className="lead" style={{ marginTop: 14 }}>Everything you need to know about Convoro.</p></div></Reveal>
             <Faq />
           </div>
         </section>
@@ -126,7 +126,7 @@ export default function Home() {
             <div><h4>Developers</h4><a href="/api/openapi.json">OpenAPI</a><Link href="/login">Dashboard</Link></div>
             <div><h4>Legal</h4><Link href="/legal/privacy">Privacy</Link><Link href="/legal/dpdp">DPDP Act</Link><Link href="/legal/dpa">DPA</Link><Link href="/legal/subprocessors">Sub-processors</Link></div>
           </div>
-          <div style={{ marginTop: 32, paddingTop: 20, borderTop: "1px solid var(--line)", display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}><span>© {new Date().getFullYear()} Agentbase</span><span>Made for teams that talk to customers</span></div>
+          <div style={{ marginTop: 32, paddingTop: 20, borderTop: "1px solid var(--line)", display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}><span>© {new Date().getFullYear()} Convoro</span><span>Made for teams that talk to customers</span></div>
         </div>
       </footer>
     </>

@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Hono } from "hono";
 import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
-import { AppError, CREDIT_PACKS, PLAN_PRICES_INR, encryptSecret, randomToken, PLAN_LIMITS, type Plan } from "@agentbase/core";
+import { AppError, CREDIT_PACKS, canPublishPublicly, PLAN_PRICES_INR, encryptSecret, randomToken, PLAN_LIMITS, type Plan } from "@agentbase/core";
 import { WEBHOOK_EVENTS, deliver, monthCredits } from "@agentbase/ai";
 import { schema, withTenant } from "@agentbase/db";
 import { sql } from "drizzle-orm";
@@ -90,9 +90,9 @@ export function registerPlatformRoutes(app: Hono<Env>, deps: Deps) {
 
   app.get(`${W}/billing`, ws, async (c) => {
     authorize(c, "workspace:read"); const wid = c.get("ws")!.id;
-    const [w] = await withTenant(deps.db, { workspaceId: wid }, (tx) => tx.select({ plan: schema.workspaces.plan, status: schema.workspaces.planStatus, cap: schema.workspaces.spendCapCredits, customer: schema.workspaces.stripeCustomerId }).from(schema.workspaces).where(eq(schema.workspaces.id, wid)));
+    const [w] = await withTenant(deps.db, { workspaceId: wid }, (tx) => tx.select({ plan: schema.workspaces.plan, status: schema.workspaces.planStatus, cap: schema.workspaces.spendCapCredits, customer: schema.workspaces.stripeCustomerId, slug: schema.workspaces.slug }).from(schema.workspaces).where(eq(schema.workspaces.id, wid)));
     const cr = await monthCredits(deps.db, wid);
-    return c.json({ plan: w!.plan, status: w!.status, limits: PLAN_LIMITS[w!.plan as Plan], credits: { used: cr.used, limit: cr.limit, spend_cap: w!.cap }, billing_configured: Boolean(deps.config.stripe || deps.config.razorpay), providers: { stripe: Boolean(deps.config.stripe), razorpay: Boolean(deps.config.razorpay) }, has_customer: Boolean(w!.customer), credits_purchased: cr.grants,
+    return c.json({ can_publish: canPublishPublicly({ plan: w!.plan, planStatus: w!.status, slug: w!.slug }, deps.config.complimentarySlugs), plan: w!.plan, status: w!.status, limits: PLAN_LIMITS[w!.plan as Plan], credits: { used: cr.used, limit: cr.limit, spend_cap: w!.cap }, billing_configured: Boolean(deps.config.stripe || deps.config.razorpay), providers: { stripe: Boolean(deps.config.stripe), razorpay: Boolean(deps.config.razorpay) }, has_customer: Boolean(w!.customer), credits_purchased: cr.grants,
       prices_inr: { standard: PLAN_PRICES_INR.standard, pro: PLAN_PRICES_INR.pro, gst_rate: 0.18, packs: CREDIT_PACKS } });
   });
   app.patch(`${W}/billing/spend-cap`, ws, async (c) => {

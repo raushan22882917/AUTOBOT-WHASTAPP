@@ -13,3 +13,9 @@ export const PLAN_LIMITS: Record<Plan, PlanLimits> = {
   pro: { agents: 25, sources: 250, chars: 25_000_000, crawlPages: 1_000, seats: 25, credits: 20_000, apiAccess: true },
   enterprise: { agents: 1_000, sources: 5_000, chars: 500_000_000, crawlPages: 10_000, seats: 1_000, credits: 1_000_000, apiAccess: true },
 };
+
+/** A workspace may serve agents publicly only on a paid, non-cancelled plan (or an explicitly complimentary workspace). */
+export function canPublishPublicly(w: { plan: string; planStatus: string; slug: string }, complimentarySlugs: readonly string[] = []): boolean {
+  if (complimentarySlugs.includes(w.slug)) return true;
+  return w.plan !== "free" && w.planStatus !== "canceled";
+}

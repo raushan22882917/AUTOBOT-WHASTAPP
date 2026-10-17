@@ -120,3 +120,20 @@ footer.f { background: #080808; } .fcols { display: grid; grid-template-columns:
 .bento > * > div { display: grid; gap: 16px; align-content: space-between; height: 100%; }
 .bento .ico { margin-bottom: 4px; }
 .bento > * { padding: 26px 28px; }
+
+/* onboarding wizard */
+.wiz { max-width: 980px; margin: 0 auto; display: grid; gap: 20px; }
+.wiz-head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; flex-wrap: wrap; } .wiz-head h1 { font-size: 30px; font-weight: 500; letter-spacing: -.035em; }
+.wiz-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.wiz-steps button { width: 100%; display: flex; align-items: center; gap: 10px; background: rgba(255,255,255,.025); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; color: var(--muted); font-size: 13.5px; text-align: left; }
+.wiz-steps button:disabled { opacity: .45; cursor: not-allowed; } .wiz-steps button span { width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--line-2); display: grid; place-items: center; font-size: 12px; flex: none; }
+.wiz-steps li.on button { color: #fff; border-color: rgba(255,154,60,.5); background: var(--accent-soft); } .wiz-steps li.on button span { border-color: var(--accent); color: var(--accent); }
+.wiz-steps li.done button { color: #d4d4d4; } .wiz-steps li.done button span { background: var(--ok); border-color: var(--ok); color: #05150e; }
+@media (max-width: 760px) { .wiz-steps { grid-template-columns: repeat(5, auto); overflow-x: auto; } .wiz-steps button { padding: 8px 10px; } }
+.wiz-nav { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+.ready { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; } .ready li { display: flex; gap: 10px; align-items: center; } .ready svg { color: var(--ok); }
+.plan-pick { display: grid; gap: 6px; } .plan-pick.rec { border-color: rgba(255,154,60,.5); background: linear-gradient(180deg, rgba(255,154,60,.09), rgba(255,255,255,.01)); }
+.panel.live { border-color: rgba(52,211,153,.4); box-shadow: 0 0 0 1px rgba(52,211,153,.12), 0 20px 60px rgba(52,211,153,.07); }
+input[type="range"] { accent-color: var(--accent); width: 100%; }
+
+.logo { gap: 9px; } .logo span { font-size: 18px; }

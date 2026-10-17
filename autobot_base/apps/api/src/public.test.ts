@@ -1,7 +1,8 @@
 import { createHmac } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Redis } from "ioredis";
-import { createDb } from "@agentbase/db";
+import { sql } from "drizzle-orm";
+import { createDb, withTenant } from "@agentbase/db";
 import { appUrlFrom, resetDb } from "@agentbase/db/testing";
 import { hashingEmbedder, processSource } from "@agentbase/ingest";
 import { registryFromEnv } from "@agentbase/ai";
@@ -28,6 +29,13 @@ async function call(method: string, path: string, o: { body?: unknown; cookie?: 
 const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
 const jwt = (secret: string, payload: object, alg = "HS256") => { const h = b64({ alg, typ: "JWT" }), p = b64(payload); return `${h}.${p}.${createHmac("sha256", secret).update(`${h}.${p}`).digest("base64url")}`; };
 
+
+async function goPublic(db_: typeof db, wid: string, aid: string, base: string, cookie: string) {
+  await withTenant(db_, { workspaceId: wid }, (tx) => tx.execute(sql`UPDATE workspaces SET plan = 'standard' WHERE id = ${wid}::uuid`));
+  const r = await app.request(`${base}/agents/${aid}/publish`, { method: "POST", headers: { cookie, origin: ORIGIN } });
+  if (r.status !== 200) throw new Error("publish failed " + r.status);
+}
+
 let n = 0;
 async function setup(config: object = {}) {
   const su = await call("POST", "/v1/auth/signup", { body: { email: `p${++n}@example.com`, password: "correct-horse-battery" } });
@@ -37,6 +45,7 @@ async function setup(config: object = {}) {
   await call("PATCH", `/v1/workspaces/${wid}/agents/${agent.id}`, { cookie, body: { config } });
   await call("POST", `/v1/workspaces/${wid}/agents/${agent.id}/sources`, { cookie, body: { type: "text", title: "Policies", text: "Refunds are available within thirty days of purchase for unused items." } });
   await Promise.all(pending.splice(0));
+  await goPublic(db, wid, agent.id as string, `/v1/workspaces/${wid}`, cookie);
   return { cookie, wid, aid: agent.id as string, key: agent.publicKey as string, base: `/v1/workspaces/${wid}` };
 }
 const events = (text: string) => [...text.matchAll(/event: (\S+)\ndata: (.*)/g)].map((m) => ({ type: m[1]!, data: JSON.parse(m[2]!) }));

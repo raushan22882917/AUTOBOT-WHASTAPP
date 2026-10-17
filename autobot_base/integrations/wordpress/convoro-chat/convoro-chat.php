@@ -1,7 +1,7 @@
 <?php
 /**
- * Plugin Name: Agentbase Chat
- * Description: Adds your Agentbase chat agent to every page. Optionally signs logged-in users so conversations link to their account.
+ * Plugin Name: Convoro Chat
+ * Description: Adds your Convoro chat agent to every page. Optionally signs logged-in users so conversations link to their account.
  * Version: 0.1.0
  * Requires at least: 6.0
  * Requires PHP: 7.4
@@ -10,7 +10,7 @@
 if (!defined('ABSPATH')) { exit; }
 
 add_action('admin_menu', function () {
-    add_options_page('Agentbase Chat', 'Agentbase Chat', 'manage_options', 'agentbase-chat', 'agentbase_chat_settings_page');
+    add_options_page('Convoro Chat', 'Convoro Chat', 'manage_options', 'convoro-chat', 'agentbase_chat_settings_page');
 });
 add_action('admin_init', function () {
     register_setting('agentbase_chat', 'agentbase_agent_key', ['sanitize_callback' => function ($v) { return preg_match('/^[a-f0-9]{32}$/', $v) ? $v : ''; }]);
@@ -21,10 +21,10 @@ add_action('admin_init', function () {
 function agentbase_chat_settings_page() {
     if (!current_user_can('manage_options')) { return; }
     ?>
-    <div class="wrap"><h1>Agentbase Chat</h1>
+    <div class="wrap"><h1>Convoro Chat</h1>
     <form method="post" action="options.php"><?php settings_fields('agentbase_chat'); ?>
       <table class="form-table">
-        <tr><th>Agentbase URL</th><td><input type="url" name="agentbase_host" value="<?php echo esc_attr(get_option('agentbase_host')); ?>" class="regular-text" placeholder="https://api.example.com"></td></tr>
+        <tr><th>Convoro URL</th><td><input type="url" name="agentbase_host" value="<?php echo esc_attr(get_option('agentbase_host')); ?>" class="regular-text" placeholder="https://api.example.com"></td></tr>
         <tr><th>Agent public key</th><td><input type="text" name="agentbase_agent_key" value="<?php echo esc_attr(get_option('agentbase_agent_key')); ?>" class="regular-text" pattern="[a-f0-9]{32}"></td></tr>
         <tr><th>Identity secret (optional)</th><td><input type="password" name="agentbase_identity_secret" value="<?php echo esc_attr(get_option('agentbase_identity_secret')); ?>" class="regular-text" autocomplete="off">
           <p class="description">Server-side only. When set, logged-in users are signed with HS256 so chats link to their account.</p></td></tr>
@@ -49,6 +49,6 @@ add_action('wp_footer', function () {
     printf('<script src="%s/widget.js" data-agent="%s" async></script>', esc_url($host), esc_attr($key));
     $token = agentbase_identity_token();
     if ($token) {
-        printf('<script>window.addEventListener("load",function(){var t=setInterval(function(){if(window.Agentbase){window.Agentbase.identify(%s);clearInterval(t);}},200);});</script>', wp_json_encode($token));
+        printf('<script>window.addEventListener("load",function(){var t=setInterval(function(){if(window.Convoro){window.Convoro.identify(%s);clearInterval(t);}},200);});</script>', wp_json_encode($token));
     }
 });

@@ -25,7 +25,7 @@ export function AgentsList({ ws, open, go }: { ws: Workspace; open: (id: string)
       <div style={{ height: 16 }} />
       <Panel title="All agents" pad={false}>
         {!data ? <Loading /> : data.data.length === 0 ? <Empty icon="agents">No agents yet. Create your first one above.</Empty> : <div className="list">{data.data.map((a) => (
-          <div key={a.id} style={{ cursor: "pointer" }} onClick={() => open(a.id)}><div>{a.name} <Pill>v{a.version}</Pill> <Pill>{String(a.config.model ?? "demo-extractive")}</Pill><small>Updated {ago(a.updatedAt)}</small></div>
+          <div key={a.id} style={{ cursor: "pointer" }} onClick={() => open(a.id)}><div>{a.name} <Pill>v{a.version}</Pill> <Pill tone={a.published ? "ok" : undefined}>{a.published ? "Published" : "Draft"}</Pill> <Pill>{String(a.config.model ?? "demo-extractive")}</Pill><small>Updated {ago(a.updatedAt)}</small></div>
             {write && <button className="btn btn-danger btn-sm" onClick={async (e) => { e.stopPropagation(); if (confirm(`Delete “${a.name}” and all its sources?`)) { await api("DELETE", `${base}/${a.id}`); void reload(); } }}>Delete</button>}</div>))}</div>}
       </Panel>
     </>
@@ -43,7 +43,9 @@ export function AgentPage({ ws, id, tab, go }: { ws: Workspace; id: string; tab:
   const agent = data.agent;
   return (
     <>
-      <PageHead title={<>{agent.name} <Pill>v{agent.version}</Pill></>} sub={<a href="#/agents" style={{ textDecoration: "underline" }}>← All agents</a>} />
+      <PageHead title={<>{agent.name} <Pill>v{agent.version}</Pill> <Pill tone={agent.published ? "ok" : undefined}>{agent.published ? "Published" : "Draft"}</Pill></>} sub={<a href="#/agents" style={{ textDecoration: "underline" }}>← All agents</a>} actions={canWriteAgents(ws.role) && (agent.published
+        ? <button className="btn btn-ghost btn-sm" onClick={async () => { await api("POST", `/workspaces/${ws.id}/agents/${id}/unpublish`); await reload(); }}>Unpublish</button>
+        : <button className="btn btn-accent btn-sm" onClick={async () => { try { await api("POST", `/workspaces/${ws.id}/agents/${id}/publish`); await reload(); } catch (e) { if ((e as { code?: string }).code === "payment_required") go("settings/billing"); else alert((e as Error).message); } }}>Publish</button>)} />
       <Tabs tabs={TABS} value={t} onChange={(k) => go(`agents/${id}/${k}`)} />
       {t === "playground" && <Playground ws={ws} agent={agent} />}
       {t === "knowledge" && <Knowledge ws={ws} agent={agent} />}

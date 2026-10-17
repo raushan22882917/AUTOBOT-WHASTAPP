@@ -140,6 +140,16 @@ describe("pipeline + retrieval (Postgres)", () => {
     expect(none.noMatch).toBe(true);
   });
 
+  it("matches intent words to how businesses write them (cost -> pricing, support -> email)", async () => {
+    const id = await mk("text", "Pricing page", { text: "Pricing: free plan, Pro $12 and Business $25 per user per month, billed yearly with a discount.\n\nContact: write to help@acme.test and our team replies within a day." });
+    await processSource(deps(), ws, id);
+    const price = await retrieve(db, hashingEmbedder, { workspaceId: ws, agentId: agent, query: "How much does it cost?" });
+    expect(price.noMatch).toBe(false); expect(price.chunks[0]!.content).toContain("Pro $12");
+    const who = await retrieve(db, hashingEmbedder, { workspaceId: ws, agentId: agent, query: "how can I reach support?" });
+    expect(who.noMatch).toBe(false); expect(who.chunks[0]!.content).toContain("help@acme.test");
+    expect((await retrieve(db, hashingEmbedder, { workspaceId: ws, agentId: agent, query: "explain quantum chromodynamics lagrangians" })).noMatch).toBe(true); // expansion must not make everything match
+  });
+
   it("re-ingest skips unchanged chunks and removes stale ones", async () => {
     const id = await mk("text", "Evolving", { text: "First version of the policy document explains returns in detail for customers." });
     expect(await processSource(deps(), ws, id)).toMatchObject({ added: 1, removed: 0 });

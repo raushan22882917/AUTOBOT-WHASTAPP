@@ -1,6 +1,6 @@
 # Sub-processors (template)
 
-Agentbase itself is self-hostable; the vendors below only receive data if **you** configure them. Customer data is never used by Agentbase to train models. Fill in your actual vendors and DPAs.
+Convoro itself is self-hostable; the vendors below only receive data if **you** configure them. Customer data is never used by Convoro to train models. Fill in your actual vendors and DPAs.
 
 | Vendor | Purpose | Data sent | When |
 |---|---|---|---|

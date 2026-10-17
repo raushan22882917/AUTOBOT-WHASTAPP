@@ -1,7 +1,7 @@
 import type { Context, Hono } from "hono";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import { AppError, randomToken } from "@agentbase/core";
+import { AppError, canPublishPublicly, randomToken } from "@agentbase/core";
 import { loadSecrets, runTurn } from "@agentbase/ai";
 import { schema, withTenant } from "@agentbase/db";
 import { runtimeOf, type Deps } from "../deps.js";
@@ -95,6 +95,8 @@ export function registerChannelRoutes(app: Hono<Env>, deps: Deps) {
   }
 
   async function processInbound(ch: ChannelRow, adapter: Adapter, inb: Inbound): Promise<string> {
+    const [gate] = await withTenant(deps.db, { workspaceId: ch.workspaceId }, (tx) => tx.select({ published: schema.agents.published, plan: schema.workspaces.plan, planStatus: schema.workspaces.planStatus, slug: schema.workspaces.slug }).from(schema.agents).innerJoin(schema.workspaces, eq(schema.workspaces.id, schema.agents.workspaceId)).where(eq(schema.agents.id, ch.agentId)));
+    if (!gate?.published || !canPublishPublicly(gate, deps.config.complimentarySlugs)) { await event(ch, "in", "agent_unpublished"); return ""; } // channels only answer for published agents on paid workspaces
     const secrets = await secretsOf(adapter, ch);
     const t = await threadFor(ch, inb);
     const existingConv = "channelId" in t ? (t as { conversationId: string }).conversationId : null;

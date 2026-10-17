@@ -30,6 +30,8 @@ export interface Config {
   channelFetch?: import("@agentbase/ingest").SafeFetchOptions;
   /** Process channel webhooks inline (tests) instead of acknowledging first. */
   channelSync?: boolean;
+  /** Workspace slugs treated as paid for publishing (internal/testing accounts). */
+  complimentarySlugs?: string[];
   metricsToken?: string;
   reportError?: (err: unknown, ctx: { requestId: string; path: string }) => void;
   razorpay?: import("./razorpay.js").RazorpayConfig;

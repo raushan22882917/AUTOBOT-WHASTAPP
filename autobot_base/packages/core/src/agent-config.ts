@@ -21,7 +21,18 @@ export const HandoffRules = z.object({
   slaFirstResponseMinutes: z.number().int().min(1).max(10080).default(15),
 });
 
+export const Profile = z.object({
+  businessName: z.string().trim().max(120).default(""),
+  website: z.string().trim().max(300).default(""),
+  description: z.string().trim().max(1500).default(""),
+  industry: z.string().trim().max(80).default(""),
+  supportEmail: z.string().trim().max(200).default(""),
+  supportPhone: z.string().trim().max(40).default(""),
+});
+
 export const AgentConfig = z.object({
+  /** Business details collected during onboarding (also used to pre-fill instructions and the fallback message). */
+  profile: Profile.default({}),
   instructions: z.string().max(20000).default(""),
   tone: z.enum(["friendly", "professional", "concise", "playful"]).default("friendly"),
   languages: z.array(z.string().min(2).max(10)).max(10).default(["en"]),

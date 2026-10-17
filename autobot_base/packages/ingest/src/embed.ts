@@ -75,3 +75,18 @@ export function embedderFromEnv(env: NodeJS.ProcessEnv = process.env): Embedder 
 }
 
 export const toVectorLiteral = (v: number[]): string => `[${v.map((x) => Number(x.toFixed(6))).join(",")}]`;
+
+/** Lightweight synonym groups so intent words match how businesses actually write ("how much does it cost?" -> "Pricing: $12 per user"). */
+const GROUPS = [
+  "price pricing cost fee charge plan subscription pay payment much free rupee inr usd billing",
+  "contact support email phone call reach help whatsapp",
+  "refund return cancel cancellation money",
+  "ship shipping deliver delivery courier dispatch",
+  "hour open close timing schedule",
+  "integrate integration connect sync",
+  "secure security privacy safe gdpr encrypt",
+  "language hindi english hinglish translate",
+].map((g) => new Set(g.split(" ").map(stem)));
+
+/** Returns the group (including the term itself) for a stemmed term, or just the term. */
+export const synonymsOf = (term: string): Set<string> => GROUPS.find((g) => g.has(term)) ?? new Set([term]);

@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { withTenant, type Db } from "@agentbase/db";
-import { toVectorLiteral, tokenize, type Embedder } from "./embed.js";
+import { synonymsOf, toVectorLiteral, tokenize, type Embedder } from "./embed.js";
 
 export interface Retrieved {
   id: string; sourceId: string; sourceTitle: string; content: string;
@@ -16,11 +16,12 @@ export interface RetrieveOptions { workspaceId: string; agentId: string; query: 
  */
 export async function retrieve(db: Db, embedder: Embedder, o: RetrieveOptions): Promise<RetrieveResult> {
   const k = o.k ?? 6; const minSim = o.minSimilarity ?? 0.2;
-  const [qv] = await embedder.embed([o.query]);
-  const vec = toVectorLiteral(qv!);
   const qTerms = [...new Set(tokenize(o.query))];
+  const expanded = [...new Set(qTerms.flatMap((t) => [...synonymsOf(t)]))];
+  const [qv] = await embedder.embed([`${o.query} ${expanded.filter((t) => !qTerms.includes(t)).join(" ")}`]);
+  const vec = toVectorLiteral(qv!);
   // OR semantics: any shared stem is a candidate; the overlap gate below decides whether it is good enough.
-  const orQuery = qTerms.filter((t) => /^[\p{L}\p{N}]+$/u.test(t)).slice(0, 24).join(" | ");
+  const orQuery = expanded.filter((t) => /^[\p{L}\p{N}]+$/u.test(t)).slice(0, 24).join(" | ");
   const rows = (await withTenant(db, { workspaceId: o.workspaceId }, (tx) => tx.execute(sql`
     WITH v AS (
       SELECT id, row_number() OVER (ORDER BY embedding <=> ${vec}::vector) AS rk, 1 - (embedding <=> ${vec}::vector) AS sim
@@ -51,7 +52,8 @@ export async function retrieve(db: Db, embedder: Embedder, o: RetrieveOptions): 
 function overlapOf(qTerms: string[], content: string): number {
   if (!qTerms.length) return 0;
   const have = new Set(tokenize(content));
-  return qTerms.filter((t) => have.has(t)).length / qTerms.length;
+  // a query term counts as found if the passage has it or one of its synonyms
+  return qTerms.filter((t) => [...synonymsOf(t)].some((s) => have.has(s))).length / qTerms.length;
 }
 /** A single-term query needs that term; longer ones need roughly a third, so one generic word never counts as a match. */
 const minOverlap = (n: number) => (n <= 1 ? 1 : 0.3);

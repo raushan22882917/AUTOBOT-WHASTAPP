@@ -110,7 +110,7 @@ export function EmbedTab({ ws, agent }: { ws: Workspace; agent: Agent }) {
         </div>}
       </Panel>
       {isAdmin(ws.role) && <Panel title="Identity verification">
-        <p className="hint">Sign a short-lived HS256 JWT on <b>your server</b> with this secret (<code>sub</code>, <code>email</code>, <code>name</code>, <code>exp</code>) and call <code>Agentbase.identify(token)</code> so chats link to your logged-in user. Never expose the secret in browser code.</p>
+        <p className="hint">Sign a short-lived HS256 JWT on <b>your server</b> with this secret (<code>sub</code>, <code>email</code>, <code>name</code>, <code>exp</code>) and call <code>Convoro.identify(token)</code> so chats link to your logged-in user. Never expose the secret in browser code.</p>
         <Err m={err} />
         <div className="row-actions" style={{ marginTop: 10 }}>
           <button className="btn btn-ghost btn-sm" onClick={async () => { try { setSecret((await api<{ identity_secret: string }>("GET", `${base}/identity-secret`)).identity_secret); } catch (e) { setErr((e as Error).message); } }}>Reveal secret</button>
@@ -118,7 +118,7 @@ export function EmbedTab({ ws, agent }: { ws: Workspace; agent: Agent }) {
         </div>
         {secret && <div className="secret" style={{ marginTop: 10 }}>{secret}</div>}
       </Panel>}
-      <Panel title="Client actions (host page)"><pre className="code">{`Agentbase.registerAction("open_cart", async (args) => {\n  location.href = "/cart";\n  return { opened: true };\n});`}</pre><p className="hint">Create an action of kind “client” in the Actions tab with the same name. Only handlers you register can ever run.</p></Panel>
+      <Panel title="Client actions (host page)"><pre className="code">{`Convoro.registerAction("open_cart", async (args) => {\n  location.href = "/cart";\n  return { opened: true };\n});`}</pre><p className="hint">Create an action of kind “client” in the Actions tab with the same name. Only handlers you register can ever run.</p></Panel>
     </div>
   );
 }

@@ -4,7 +4,8 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Redis } from "ioredis";
-import { createDb } from "@agentbase/db";
+import { sql } from "drizzle-orm";
+import { createDb, withTenant } from "@agentbase/db";
 import { appUrlFrom, resetDb } from "@agentbase/db/testing";
 import { hashingEmbedder, processSource } from "@agentbase/ingest";
 import { registryFromEnv } from "@agentbase/ai";
@@ -28,6 +29,13 @@ async function call(method: string, path: string, o: { body?: unknown; cookie?: 
 }
 const hex = (algo: string, key: string, data: string) => createHmac(algo, key).update(data).digest("hex");
 
+
+async function goPublic(db_: any, wid: string, aid: string, base: string, cookie: string) {
+  await withTenant(db_, { workspaceId: wid }, (tx) => tx.execute(sql`UPDATE workspaces SET plan = 'standard' WHERE id = ${wid}::uuid`));
+  const r = await app.request(`${base}/agents/${aid}/publish`, { method: "POST", headers: { cookie, origin: ORIGIN } });
+  if (r.status !== 200) throw new Error("publish failed " + r.status);
+}
+
 let n = 0;
 async function setup(handoff: object = {}) {
   const cookie = (await call("POST", "/v1/auth/signup", { body: { email: `ch${++n}@example.com`, password: "correct-horse-battery" } })).cookie!;
@@ -37,6 +45,7 @@ async function setup(handoff: object = {}) {
   await call("PATCH", `${b}/agents/${aid}`, { cookie, body: { config: { handoff, greeting: "Welcome to Omni support." } } });
   await call("POST", `${b}/agents/${aid}/sources`, { cookie, body: { type: "text", title: "KB", text: "Our support hours are nine to five on weekdays, and refunds take five business days." } });
   await Promise.all(pending.splice(0));
+  await goPublic(db, wid, aid, b, cookie);
   const secret = (name: string, value: string) => call("POST", `${b}/secrets`, { cookie, body: { name, value } });
   const channel = async (type: string, config: object): Promise<Json> => { const r = await call("POST", `${b}/channels`, { cookie, body: { agent_id: aid, type, name: type, config } }); expect(r.status, JSON.stringify(r.json)).toBe(201); return { ...(r.json as Json), path: new URL(r.json.channel.webhook_url).pathname, token: r.json.channel.webhook_url.split("/").pop() as string }; };
   return { cookie, wid, aid, b, secret, channel };

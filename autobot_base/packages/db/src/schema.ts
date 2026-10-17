@@ -95,6 +95,8 @@ export const agents = pgTable("agents", {
   instructions: text("instructions").notNull().default(""),
   config: jsonb("config").notNull().default({}),
   version: integer("version").notNull().default(1),
+  published: boolean("published").notNull().default(false),
+  publishedAt: timestamp("published_at", { withTimezone: true }),
   publicKey: text("public_key").notNull().default(sql`replace(gen_random_uuid()::text, '-', '')`),
   identitySecret: text("identity_secret").notNull().default(sql`replace(gen_random_uuid()::text, '-', '')`),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

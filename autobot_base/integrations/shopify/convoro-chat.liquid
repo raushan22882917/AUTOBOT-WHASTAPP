@@ -1,11 +1,11 @@
 {%- comment -%}
-  Agentbase chat for Shopify themes.
-  1. Online Store > Themes > Edit code > Snippets > Add a new snippet named "agentbase-chat" and paste this file.
-  2. In layout/theme.liquid, before </body>, add:   {% render 'agentbase-chat' %}
+  Convoro chat for Shopify themes.
+  1. Online Store > Themes > Edit code > Snippets > Add a new snippet named "convoro-chat" and paste this file.
+  2. In layout/theme.liquid, before </body>, add:   {% render 'convoro-chat' %}
   3. Set `host` and `agent_key` below (the agent key is the PUBLIC key from the dashboard Embed tab).
 
   Logged-in customers: identity tokens must be signed on a server you control (never put the identity secret in a theme).
-  Use a Shopify app proxy or your backend to mint the token, then call window.Agentbase.identify(token).
+  Use a Shopify app proxy or your backend to mint the token, then call window.Convoro.identify(token).
 {%- endcomment -%}
 {%- assign agentbase_host = 'https://YOUR-AGENTBASE-HOST' -%}
 {%- assign agentbase_agent_key = 'YOUR_32_CHAR_AGENT_KEY' -%}
@@ -13,9 +13,9 @@
 <script>
   window.addEventListener('load', function () {
     var t = setInterval(function () {
-      if (!window.Agentbase) return; clearInterval(t);
+      if (!window.Convoro) return; clearInterval(t);
       // Example client action: the agent can ask the storefront to open the cart.
-      window.Agentbase.registerAction('open_cart', function () { window.location.href = '{{ routes.cart_url }}'; return { opened: true }; });
+      window.Convoro.registerAction('open_cart', function () { window.location.href = '{{ routes.cart_url }}'; return { opened: true }; });
     }, 200);
   });
 </script>

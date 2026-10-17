@@ -121,3 +121,6 @@ export async function verifyWebhook(secret: string, rawBody: string, header: str
   let diff = 0; for (let i = 0; i < hex.length; i++) diff |= hex.charCodeAt(i) ^ parts.v1.charCodeAt(i);
   return diff === 0;
 }
+
+/** Preferred names after the rebrand; the originals remain exported for compatibility. */
+export { Agentbase as Convoro, AgentbaseError as ConvoroError };

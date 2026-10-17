@@ -37,7 +37,7 @@ export function Onboarding({ ws, agents, go }: { ws: Workspace; agents: Agent[];
   return (
     <div className="onb">
       <button className="icon-btn2 x" aria-label="Dismiss checklist" onClick={() => { setHidden(true); try { localStorage.setItem(key, "hidden"); } catch { /* ignore */ } }}><Icon name="x" size={16} /></button>
-      <h2>Get your agent live</h2>
+      <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", flexWrap: "wrap", paddingRight: 28 }}><h2>Get your agent live</h2><button className="btn btn-accent btn-sm" onClick={() => go("onboarding")}>Open guided setup</button></div>
       <p className="hint">{done} of {steps.length} done. Most teams finish this in under ten minutes.</p>
       <div className="bar"><i style={{ width: `${(done / steps.length) * 100}%` }} /></div>
       <ol>{steps.map((s) => (

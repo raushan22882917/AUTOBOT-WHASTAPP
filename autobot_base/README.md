@@ -1,4 +1,4 @@
-# Agentbase
+# Convoro
 
 Multi-tenant platform for AI support and sales agents trained on your own content: knowledge ingestion, grounded answers with citations, actions, human handoff, embeddable widget, messaging/email/voice channels, analytics and a public API.
 

@@ -50,6 +50,8 @@ const ops: Op[] = [
   { m: "get", p: `${W}/agents/{id}`, tag: "Agents", s: "Get an agent", scope: "agents:read", res: "AgentEnvelope" },
   { m: "patch", p: `${W}/agents/{id}`, tag: "Agents", s: "Update an agent (creates a new version)", scope: "agents:write", res: "AgentEnvelope" },
   { m: "delete", p: `${W}/agents/{id}`, tag: "Agents", s: "Delete an agent", scope: "agents:write", status: 204 },
+  { m: "post", p: `${W}/agents/{id}/publish`, tag: "Agents", s: "Publish an agent publicly (requires a paid plan and a ready source)", scope: "agents:write" },
+  { m: "post", p: `${W}/agents/{id}/unpublish`, tag: "Agents", s: "Take an agent offline", scope: "agents:write" },
   { m: "get", p: `${W}/agents/{id}/versions`, tag: "Agents", s: "List config versions", scope: "agents:read" },
   { m: "post", p: `${W}/agents/{id}/versions/{v}/rollback`, tag: "Agents", s: "Roll back to a version", scope: "agents:write" },
   { m: "get", p: `${A}/embed`, tag: "Widget", s: "Embed snippet and public key", scope: "agents:read" },
@@ -204,7 +206,7 @@ export function buildOpenApi(publicUrl = "https://api.example.com") {
   }
   return {
     openapi: "3.1.0",
-    info: { title: "Agentbase API", version: "2.0.0", description: "Multi-tenant AI agent platform. Authenticate with `Authorization: Bearer <api key>` (scoped) or a session cookie. POST requests accept an `Idempotency-Key` header (24h replay). Errors are `{error:{code,message,request_id}}`. Rate limits are returned in `X-RateLimit-*` headers." },
+    info: { title: "Convoro API", version: "2.0.0", description: "Multi-tenant AI agent platform. Authenticate with `Authorization: Bearer <api key>` (scoped) or a session cookie. POST requests accept an `Idempotency-Key` header (24h replay). Errors are `{error:{code,message,request_id}}`. Rate limits are returned in `X-RateLimit-*` headers." },
     servers: [{ url: publicUrl }],
     paths,
     components: { schemas, securitySchemes: { bearerAuth: { type: "http", scheme: "bearer", description: "API key (ab_live_…)" }, cookieAuth: { type: "apiKey", in: "cookie", name: "ab_session" } } },

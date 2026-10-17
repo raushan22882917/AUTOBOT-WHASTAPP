@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { and, desc, eq, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import { AgentConfig, AppError, PERMISSIONS, ROLES, can, canAssignRole, generateApiKey, randomToken, sha256, type Permission, type Role } from "@agentbase/core";
+import { AgentConfig, AppError, canPublishPublicly, PERMISSIONS, ROLES, can, canAssignRole, generateApiKey, randomToken, sha256, type Permission, type Role } from "@agentbase/core";
 import { schema, withTenant } from "@agentbase/db";
 import type { Deps } from "./deps.js";
 import { registerSourceRoutes } from "./sources.js";
@@ -312,7 +312,7 @@ export function createApp(deps: Deps) {
   });
 
   // ---- Agents (minimal; exercises scoping, pagination, authz) ----
-  const agentCols = { id: schema.agents.id, name: schema.agents.name, instructions: schema.agents.instructions, config: schema.agents.config, version: schema.agents.version, publicKey: schema.agents.publicKey, createdAt: schema.agents.createdAt, updatedAt: schema.agents.updatedAt };
+  const agentCols = { id: schema.agents.id, name: schema.agents.name, instructions: schema.agents.instructions, config: schema.agents.config, version: schema.agents.version, published: schema.agents.published, publishedAt: schema.agents.publishedAt, publicKey: schema.agents.publicKey, createdAt: schema.agents.createdAt, updatedAt: schema.agents.updatedAt };
   app.get(`${W}/agents`, ws, async (c) => {
     authorize(c, "agents:read");
     const limit = Math.min(Math.max(Number(c.req.query("limit") ?? 20) || 20, 1), 100);
@@ -365,6 +365,31 @@ export function createApp(deps: Deps) {
     });
     if (!row) throw new AppError("not_found", "Agent not found");
     await audit(deps, wid, c.get("principal"), "agent.updated", id, { version: row.version }, clientIp(c));
+    return c.json({ agent: row });
+  });
+  // ---- publishing: public surfaces (widget, full-page chat, channels) need a paid plan
+  async function workspaceBilling(wid: string) {
+    const [w] = await withTenant(deps.db, { workspaceId: wid }, (tx) => tx.select({ plan: schema.workspaces.plan, planStatus: schema.workspaces.planStatus, slug: schema.workspaces.slug }).from(schema.workspaces).where(eq(schema.workspaces.id, wid)));
+    return w!;
+  }
+  app.post(`${W}/agents/:id/publish`, ws, async (c) => {
+    authorize(c, "agents:write"); const wid = c.get("ws")!.id; const id = parseWith(uuid, c.req.param("id"));
+    const w = await workspaceBilling(wid);
+    if (!canPublishPublicly(w, deps.config.complimentarySlugs)) throw new AppError("forbidden", "Publishing requires a paid plan. Upgrade to make this agent public.", { code: "payment_required", plan: w.plan });
+    const [row] = await withTenant(deps.db, { workspaceId: wid }, async (tx) => {
+      const [src] = await tx.select({ n: sql<number>`count(*) filter (where status = 'ready')::int` }).from(schema.sources).where(eq(schema.sources.agentId, id));
+      if (!src || src.n === 0) return [];
+      return tx.update(schema.agents).set({ published: true, publishedAt: new Date() }).where(eq(schema.agents.id, id)).returning(agentCols);
+    });
+    if (!row) throw new AppError("conflict", "Add at least one ready knowledge source before publishing.");
+    await audit(deps, wid, c.get("principal"), "agent.published", id, {}, clientIp(c));
+    return c.json({ agent: row });
+  });
+  app.post(`${W}/agents/:id/unpublish`, ws, async (c) => {
+    authorize(c, "agents:write"); const wid = c.get("ws")!.id; const id = parseWith(uuid, c.req.param("id"));
+    const [row] = await withTenant(deps.db, { workspaceId: wid }, (tx) => tx.update(schema.agents).set({ published: false }).where(eq(schema.agents.id, id)).returning(agentCols));
+    if (!row) throw new AppError("not_found", "Agent not found");
+    await audit(deps, wid, c.get("principal"), "agent.unpublished", id, {}, clientIp(c));
     return c.json({ agent: row });
   });
   app.get(`${W}/agents/:id/versions`, ws, async (c) => {

@@ -25,7 +25,7 @@ Visitor sessions are HMAC-signed, bound to one agent, and conversation access is
 Unguessable per-channel tokens in URLs plus provider signatures (Slack v0 with replay window, Meta HMAC-SHA256, Telegram secret token, Twilio HMAC-SHA1, Stripe with tolerance). Duplicate deliveries are dropped; bot echoes ignored. Outbound webhooks are HMAC-signed (`t=…,v1=…`), retried with exponential backoff, logged and replayable.
 
 ## Privacy
-Verified GDPR delete (contact or workspace) with hashed-subject receipts; export without secrets; retention windows; optional PII redaction before storage and before model vendors; HIPAA mode forces redaction and allows only customer-controlled (`custom:`) endpoints. Customer data is not used for training by Agentbase. See `subprocessors.md`.
+Verified GDPR delete (contact or workspace) with hashed-subject receipts; export without secrets; retention windows; optional PII redaction before storage and before model vendors; HIPAA mode forces redaction and allows only customer-controlled (`custom:`) endpoints. Customer data is not used for training by Convoro. See `subprocessors.md`.
 
 ## Not covered (see limitations)
 No WAF, no formal pen-test, no SOC 2/ISO audit, no KMS integration, no SAML/SSO.

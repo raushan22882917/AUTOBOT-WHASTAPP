@@ -1,4 +1,4 @@
-export const metadata = { title: "DPDP Act information | Agentbase" };
+export const metadata = { title: "DPDP Act information | Convoro" };
 export default function Dpdp() {
   return (<>
     <h1>Digital Personal Data Protection Act, 2023</h1>
@@ -15,7 +15,7 @@ export default function Dpdp() {
     <ul>
       <li>A grievance redressal contact for Data Principals (name and email): <b>[add your Grievance Officer details]</b>.</li>
       <li>Your privacy notice and the lawful basis for processing.</li>
-      <li>Agreements with processors you connect (hosting provider, model vendors). Customer data is not used by Agentbase to train models.</li>
+      <li>Agreements with processors you connect (hosting provider, model vendors). Customer data is not used by Convoro to train models.</li>
       <li>Breach-notification procedure and cross-border transfer assessment for any model vendor outside India.</li>
     </ul>
     <h2>Children</h2><p>If your audience includes children, obtain verifiable parental consent and avoid tracking or behavioural monitoring; the platform does not do either by default.</p>
