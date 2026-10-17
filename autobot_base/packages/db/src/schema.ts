@@ -78,6 +78,9 @@ export const agents = pgTable("agents", {
   workspaceId: uuid("workspace_id").notNull(),
   name: text("name").notNull(),
   instructions: text("instructions").notNull().default(""),
+  config: jsonb("config").notNull().default({}),
+  version: integer("version").notNull().default(1),
+  publicKey: text("public_key").notNull().default(sql`replace(gen_random_uuid()::text, '-', '')`),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
@@ -117,4 +120,95 @@ export const sourceFiles = pgTable("source_files", {
   filename: text("filename").notNull(),
   mime: text("mime").notNull(),
   bytes: customType<{ data: Buffer }>({ dataType: () => "bytea" })("bytes").notNull(),
+});
+
+export const agentVersions = pgTable("agent_versions", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  workspaceId: uuid("workspace_id").notNull(),
+  agentId: uuid("agent_id").notNull(),
+  version: integer("version").notNull(),
+  name: text("name").notNull(),
+  config: jsonb("config").notNull(),
+  note: text("note"),
+  createdBy: uuid("created_by"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+export const contacts = pgTable("contacts", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  workspaceId: uuid("workspace_id").notNull(),
+  externalId: text("external_id"),
+  email: citext("email"),
+  name: text("name"),
+  attributes: jsonb("attributes").notNull().default({}),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+export const conversations = pgTable("conversations", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  workspaceId: uuid("workspace_id").notNull(),
+  agentId: uuid("agent_id").notNull(),
+  contactId: uuid("contact_id"),
+  channel: text("channel").notNull().default("api"),
+  status: text("status").notNull().default("open"),
+  title: text("title"),
+  metadata: jsonb("metadata").notNull().default({}),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  endedAt: timestamp("ended_at", { withTimezone: true }),
+});
+export const messages = pgTable("messages", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  workspaceId: uuid("workspace_id").notNull(),
+  conversationId: uuid("conversation_id").notNull(),
+  role: text("role").notNull(),
+  content: text("content").notNull(),
+  parts: jsonb("parts").notNull().default({}),
+  model: text("model"),
+  inputTokens: integer("input_tokens").notNull().default(0),
+  outputTokens: integer("output_tokens").notNull().default(0),
+  latencyMs: integer("latency_ms"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+export const feedback = pgTable("feedback", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  workspaceId: uuid("workspace_id").notNull(),
+  messageId: uuid("message_id").notNull(),
+  conversationId: uuid("conversation_id").notNull(),
+  rating: integer("rating").notNull(),
+  comment: text("comment"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+export const usageEvents = pgTable("usage_events", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  workspaceId: uuid("workspace_id").notNull(),
+  agentId: uuid("agent_id"),
+  conversationId: uuid("conversation_id"),
+  kind: text("kind").notNull(),
+  model: text("model"),
+  inputTokens: integer("input_tokens").notNull().default(0),
+  outputTokens: integer("output_tokens").notNull().default(0),
+  credits: text("credits").notNull().default("0"),
+  latencyMs: integer("latency_ms"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const evalCases = pgTable("eval_cases", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  workspaceId: uuid("workspace_id").notNull(),
+  agentId: uuid("agent_id").notNull(),
+  question: text("question").notNull(),
+  expectedKeywords: text("expected_keywords").array().notNull().default(sql`'{}'`),
+  expectedSource: text("expected_source"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+export const evalRuns = pgTable("eval_runs", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  workspaceId: uuid("workspace_id").notNull(),
+  agentId: uuid("agent_id").notNull(),
+  agentVersion: integer("agent_version").notNull(),
+  model: text("model").notNull(),
+  passed: integer("passed").notNull(),
+  total: integer("total").notNull(),
+  results: jsonb("results").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });

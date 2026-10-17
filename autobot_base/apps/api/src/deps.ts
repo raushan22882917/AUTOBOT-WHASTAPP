@@ -1,6 +1,7 @@
 import type { Redis } from "ioredis";
 import type { Db } from "@agentbase/db";
 import type { Embedder } from "@agentbase/ingest";
+import type { ProviderRegistry, ToolRuntime } from "@agentbase/ai";
 
 export interface Mailer {
   send(msg: { to: string; subject: string; text: string }): Promise<void>;
@@ -28,6 +29,8 @@ export interface Jobs {
 export interface Deps {
   jobs: Jobs;
   embedder: Embedder;
+  providers: ProviderRegistry;
+  tools?: ToolRuntime;
   db: Db;
   redis: Redis;
   mailer: Mailer;

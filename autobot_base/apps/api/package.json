@@ -11,6 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@agentbase/ai": "workspace:*",
     "@agentbase/core": "workspace:*",
     "@agentbase/db": "workspace:*",
     "@hono/node-server": "^1.13.7",

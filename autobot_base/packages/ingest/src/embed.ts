@@ -7,10 +7,18 @@ export interface Embedder {
   embed(texts: string[]): Promise<number[][]>;
 }
 
-const STOP = new Set("a an and are as at be by for from has have in is it its of on or that the this to was were will with you your we our i".split(" "));
+const STOP = new Set("a an and are as at be by for from has have in is it its of on or that the this to was were will with you your we our i what whats how do does did can could would should my me when where which who whom why there their they them these those am been being if so than then too very just about into over also not no yes".split(" "));
+
+/** Light suffix stripping so "refunds"/"refund", "shipping"/"ship" share a token. */
+export function stem(t: string): string {
+  if (t.length <= 3 || !/^[a-z]+$/.test(t)) return t;
+  let r = t.replace(/ies$/, "y").replace(/(ing|ed|ly|es|s)$/, "");
+  if (r.length >= 3 && r.at(-1) === r.at(-2) && !/[ls]$/.test(r)) r = r.slice(0, -1);
+  return r.length >= 2 ? r : t;
+}
 
 export function tokenize(text: string): string[] {
-  return text.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter((t) => t && !STOP.has(t));
+  return text.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter((t) => t && !STOP.has(t)).map(stem);
 }
 
 function bucket(feature: string): { idx: number; sign: 1 | -1 } {

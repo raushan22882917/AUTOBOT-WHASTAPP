@@ -1,6 +1,7 @@
 import { serve } from "@hono/node-server";
 import { Queue } from "bullmq";
 import { Redis } from "ioredis";
+import { registryFromEnv } from "@agentbase/ai";
 import { embedderFromEnv } from "@agentbase/ingest";
 import { createDb } from "@agentbase/db";
 import { createApp } from "./app.js";
@@ -17,7 +18,7 @@ const { db, close } = createDb(need("DATABASE_URL"));
 const redis = new Redis(need("REDIS_URL"), { maxRetriesPerRequest: 2 });
 const queue = new Queue("ingest", { connection: new Redis(need("REDIS_URL"), { maxRetriesPerRequest: null }), defaultJobOptions: { attempts: 2, backoff: { type: "exponential", delay: 2000 }, removeOnComplete: 500, removeOnFail: 1000 } });
 const app = createApp({
-  db, redis, mailer: consoleMailer, embedder: embedderFromEnv(),
+  db, redis, mailer: consoleMailer, embedder: embedderFromEnv(), providers: registryFromEnv(),
   jobs: { async enqueue(name, data) { await queue.add(name, data); } },
   config: { webOrigin: process.env.WEB_ORIGIN ?? "http://localhost:3000", secureCookies: prod, apiKeyRatePerMin: 600 },
 });

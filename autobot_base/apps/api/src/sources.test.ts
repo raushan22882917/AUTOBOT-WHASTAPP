@@ -3,6 +3,7 @@ import { Redis } from "ioredis";
 import { createDb } from "@agentbase/db";
 import { appUrlFrom, resetDb } from "@agentbase/db/testing";
 import { hashingEmbedder, processSource } from "@agentbase/ingest";
+import { registryFromEnv } from "@agentbase/ai";
 import { createApp } from "./app.js";
 
 const ORIGIN = "http://web.test";
@@ -10,7 +11,7 @@ const { db, close } = createDb(appUrlFrom(), { max: 5 });
 const redis = new Redis(process.env.REDIS_URL ?? "redis://localhost:6379");
 const pending: Promise<unknown>[] = [];
 const app = createApp({
-  db, redis, mailer: { async send() {} }, embedder: hashingEmbedder,
+  db, redis, mailer: { async send() {} }, embedder: hashingEmbedder, providers: registryFromEnv({}),
   jobs: { async enqueue(_n, d) { pending.push(processSource({ db, embedder: hashingEmbedder }, d.workspaceId, d.sourceId)); } },
   config: { webOrigin: ORIGIN, secureCookies: false, apiKeyRatePerMin: 600 },
 });

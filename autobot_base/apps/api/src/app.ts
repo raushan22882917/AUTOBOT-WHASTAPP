@@ -1,10 +1,12 @@
 import { Hono } from "hono";
 import { and, desc, eq, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import { AppError, PERMISSIONS, ROLES, can, canAssignRole, generateApiKey, randomToken, sha256, type Permission, type Role } from "@agentbase/core";
+import { AgentConfig, AppError, PERMISSIONS, ROLES, can, canAssignRole, generateApiKey, randomToken, sha256, type Permission, type Role } from "@agentbase/core";
 import { schema, withTenant } from "@agentbase/db";
 import type { Deps } from "./deps.js";
 import { registerSourceRoutes } from "./sources.js";
+import { registerChatRoutes } from "./chat.js";
+import { registerMoreRoutes } from "./more.js";
 import { clientIp, parseBody, parseWith, type Env } from "./http.js";
 import {
   audit, authenticate, authorize, authRateLimit, clearSessionCookie, createSession, hashPassword,
@@ -292,7 +294,7 @@ export function createApp(deps: Deps) {
   });
 
   // ---- Agents (minimal; exercises scoping, pagination, authz) ----
-  const agentCols = { id: schema.agents.id, name: schema.agents.name, instructions: schema.agents.instructions, createdAt: schema.agents.createdAt, updatedAt: schema.agents.updatedAt };
+  const agentCols = { id: schema.agents.id, name: schema.agents.name, instructions: schema.agents.instructions, config: schema.agents.config, version: schema.agents.version, publicKey: schema.agents.publicKey, createdAt: schema.agents.createdAt, updatedAt: schema.agents.updatedAt };
   app.get(`${W}/agents`, ws, async (c) => {
     authorize(c, "agents:read");
     const limit = Math.min(Math.max(Number(c.req.query("limit") ?? 20) || 20, 1), 100);
@@ -310,7 +312,12 @@ export function createApp(deps: Deps) {
     authorize(c, "agents:write");
     const wid = c.get("ws")!.id;
     const body = await parseBody(c, z.object({ name: z.string().trim().min(1).max(100), instructions: z.string().max(20000).default("") }));
-    const [row] = await withTenant(deps.db, { workspaceId: wid }, (tx) => tx.insert(schema.agents).values({ workspaceId: wid, ...body }).returning(agentCols));
+    const [row] = await withTenant(deps.db, { workspaceId: wid }, async (tx) => {
+      const cfg = AgentConfig.parse({ instructions: body.instructions });
+      const [r] = await tx.insert(schema.agents).values({ workspaceId: wid, name: body.name, instructions: body.instructions, config: cfg }).returning(agentCols);
+      await tx.insert(schema.agentVersions).values({ workspaceId: wid, agentId: r!.id, version: 1, name: body.name, config: cfg, note: "Created", createdBy: c.get("principal")?.type === "user" ? (c.get("principal") as { userId: string }).userId : null });
+      return [r];
+    });
     await audit(deps, wid, c.get("principal"), "agent.created", row!.id, {}, clientIp(c));
     return c.json({ agent: row }, 201);
   });
@@ -326,11 +333,46 @@ export function createApp(deps: Deps) {
     authorize(c, "agents:write");
     const wid = c.get("ws")!.id;
     const id = parseWith(uuid, c.req.param("id"));
-    const body = await parseBody(c, z.object({ name: z.string().trim().min(1).max(100).optional(), instructions: z.string().max(20000).optional() }));
-    const [row] = await withTenant(deps.db, { workspaceId: wid }, (tx) =>
-      tx.update(schema.agents).set({ ...body, updatedAt: new Date() }).where(eq(schema.agents.id, id)).returning(agentCols));
+    const body = await parseBody(c, z.object({ name: z.string().trim().min(1).max(100).optional(), instructions: z.string().max(20000).optional(), config: z.record(z.unknown()).optional(), note: z.string().max(200).optional() }));
+    const p = c.get("principal");
+    const row = await withTenant(deps.db, { workspaceId: wid }, async (tx) => {
+      const [cur] = await tx.select().from(schema.agents).where(eq(schema.agents.id, id)).for("update");
+      if (!cur) return null;
+      const merged = AgentConfig.safeParse({ instructions: cur.instructions, ...(cur.config as object), ...(body.config ?? {}), ...(body.instructions !== undefined ? { instructions: body.instructions } : {}) });
+      if (!merged.success) throw new AppError("validation_error", "Invalid agent config", merged.error.issues.map((i) => ({ path: i.path.join("."), message: i.message })));
+      const name = body.name ?? cur.name; const version = cur.version + 1;
+      const [r] = await tx.update(schema.agents).set({ name, instructions: merged.data.instructions, config: merged.data, version, updatedAt: new Date() }).where(eq(schema.agents.id, id)).returning(agentCols);
+      await tx.insert(schema.agentVersions).values({ workspaceId: wid, agentId: id, version, name, config: merged.data, note: body.note ?? null, createdBy: p?.type === "user" ? p.userId : null });
+      return r!;
+    });
     if (!row) throw new AppError("not_found", "Agent not found");
-    await audit(deps, wid, c.get("principal"), "agent.updated", id, {}, clientIp(c));
+    await audit(deps, wid, c.get("principal"), "agent.updated", id, { version: row.version }, clientIp(c));
+    return c.json({ agent: row });
+  });
+  app.get(`${W}/agents/:id/versions`, ws, async (c) => {
+    authorize(c, "agents:read");
+    const id = parseWith(uuid, c.req.param("id"));
+    const rows = await withTenant(deps.db, { workspaceId: c.get("ws")!.id }, (tx) =>
+      tx.select({ version: schema.agentVersions.version, name: schema.agentVersions.name, note: schema.agentVersions.note, createdAt: schema.agentVersions.createdAt, config: schema.agentVersions.config })
+        .from(schema.agentVersions).where(eq(schema.agentVersions.agentId, id)).orderBy(desc(schema.agentVersions.version)).limit(100));
+    return c.json({ data: rows });
+  });
+  app.post(`${W}/agents/:id/versions/:v/rollback`, ws, async (c) => {
+    authorize(c, "agents:write");
+    const wid = c.get("ws")!.id; const id = parseWith(uuid, c.req.param("id")); const v = Number(c.req.param("v"));
+    if (!Number.isInteger(v) || v < 1) throw new AppError("validation_error", "Invalid version");
+    const p = c.get("principal");
+    const row = await withTenant(deps.db, { workspaceId: wid }, async (tx) => {
+      const [snap] = await tx.select().from(schema.agentVersions).where(and(eq(schema.agentVersions.agentId, id), eq(schema.agentVersions.version, v)));
+      const [cur] = await tx.select().from(schema.agents).where(eq(schema.agents.id, id)).for("update");
+      if (!snap || !cur) return null;
+      const version = cur.version + 1; const cfg = AgentConfig.parse(snap.config);
+      const [r] = await tx.update(schema.agents).set({ name: snap.name, instructions: cfg.instructions, config: cfg, version, updatedAt: new Date() }).where(eq(schema.agents.id, id)).returning(agentCols);
+      await tx.insert(schema.agentVersions).values({ workspaceId: wid, agentId: id, version, name: snap.name, config: cfg, note: `Rollback to v${v}`, createdBy: p?.type === "user" ? p.userId : null });
+      return r!;
+    });
+    if (!row) throw new AppError("not_found", "Version not found");
+    await audit(deps, wid, p, "agent.rolled_back", id, { to: v, version: row.version }, clientIp(c));
     return c.json({ agent: row });
   });
   app.delete(`${W}/agents/:id`, ws, async (c) => {
@@ -351,6 +393,8 @@ export function createApp(deps: Deps) {
   });
 
   registerSourceRoutes(app, deps);
+  registerChatRoutes(app, deps);
+  registerMoreRoutes(app, deps);
 
   void requirePrincipal;
   return app;

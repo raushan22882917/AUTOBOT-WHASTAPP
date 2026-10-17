@@ -9,6 +9,9 @@ export const PERMISSIONS = [
   "apikeys:manage",
   "agents:read",
   "agents:write",
+  "chat:write",
+  "conversations:read",
+  "conversations:write",
   "audit:read",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
@@ -17,9 +20,9 @@ const ALL = [...PERMISSIONS];
 const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   owner: ALL,
   admin: ALL,
-  agent_editor: ["workspace:read", "members:read", "agents:read", "agents:write"],
-  support_agent: ["workspace:read", "members:read", "agents:read"],
-  viewer: ["workspace:read", "agents:read"],
+  agent_editor: ["workspace:read", "members:read", "agents:read", "agents:write", "chat:write", "conversations:read"],
+  support_agent: ["workspace:read", "members:read", "agents:read", "chat:write", "conversations:read", "conversations:write"],
+  viewer: ["workspace:read", "agents:read", "conversations:read"],
 };
 
 export function can(role: Role, permission: Permission): boolean {
