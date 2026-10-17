@@ -1,12 +1,19 @@
 import type { ReactNode } from "react";
+import type { Metadata } from "next";
+import { GeistSans } from "geist/font/sans";
+import "./globals.css";
 
-export const metadata = { title: "Agentbase" };
+export const metadata: Metadata = {
+  title: "Agentbase | AI agents trained on your own content",
+  description: "Build support and sales agents that answer from your sources, cite them, take action, and hand off to humans.",
+};
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
-      <body style={{ fontFamily: "system-ui, sans-serif", maxWidth: 480, margin: "4rem auto", padding: "0 1rem" }}>
-        <main>{children}</main>
+    <html lang="en" className={GeistSans.variable}>
+      <body>
+        <a className="skip" href="#main">Skip to content</a>
+        {children}
       </body>
     </html>
   );
