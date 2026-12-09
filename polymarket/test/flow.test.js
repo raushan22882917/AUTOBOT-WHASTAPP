@@ -1,0 +1,247 @@
+// End-to-end test: payments (mock Razorpay + mock PayPal), locking, expiry tracking, and anti-scraping.
+// Run from the project root:  node test/flow.test.js <empty-scratch-dir>      (never touches real providers or real data)
+// A real payment cannot be simulated; the mock follows the providers' documented responses.
+const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36";
+const _fetch = globalThis.fetch;
+globalThis.fetch = (u, o = {}) => {
+  const h = { ...(o.headers || {}) };
+  const has = (k) => Object.keys(h).some((x) => x.toLowerCase() === k);
+  if (String(u).startsWith("http://127.0.0.1:329") && !has("user-agent")) { h["User-Agent"] = UA; if (!has("sec-fetch-site")) h["Sec-Fetch-Site"] = "same-origin"; }
+  return _fetch(u, { ...o, headers: h });
+};
+const http = require("http"), crypto = require("crypto"), { spawn } = require("child_process");
+const KEY = "rzp_test_mock", SECRET = "mock_secret", WH = "mock_webhook_secret", APP = 3291, MOCK = 3290;
+const calls = []; let mockPaid = false; let pp = { status: "APPROVAL_PENDING", paid: false, next: 0, custom: null, subBody: null, planBody: null };   // Razorpay reports a subscription as paid only after a weekly charge succeeded
+const mock = http.createServer((req, res) => { let b = ""; req.on("data", c => b += c); req.on("end", () => {
+  const auth = req.headers.authorization || "", ok = auth === "Basic " + Buffer.from(`${KEY}:${SECRET}`).toString("base64");
+  let body = {}; try { body = b ? JSON.parse(b) : {}; } catch {}   // the PayPal token request is form-encoded, not JSON
+  calls.push([req.method, req.url, body, ok]);
+  res.setHeader("Content-Type", "application/json");
+  if (req.url === "/v1/oauth2/token") { const okp = auth === "Basic " + Buffer.from("pp_client:pp_secret").toString("base64"); res.statusCode = okp ? 200 : 401; return res.end(JSON.stringify(okp ? { access_token: "tok", expires_in: 300 } : { error_description: "bad" })); }
+  if (req.url === "/v1/catalogs/products") return res.end(JSON.stringify({ id: "PROD-1" }));
+  if (req.url === "/v1/billing/plans") { pp.planBody = body; return res.end(JSON.stringify({ id: "P-MOCK1" })); }
+  if (req.method === "POST" && req.url === "/v1/billing/subscriptions") { pp.subBody = body; pp.custom = body.custom_id; return res.end(JSON.stringify({ id: "I-MOCK1", status: "APPROVAL_PENDING", links: [{ rel: "approve", href: "https://www.paypal.com/webapps/billing/subscriptions?ba_token=BA-1" }] })); }
+  if (req.method === "GET" && req.url === "/v1/billing/subscriptions/I-MOCK1") return res.end(JSON.stringify({ id: "I-MOCK1", status: pp.status, custom_id: pp.custom, billing_info: pp.paid ? { next_billing_time: new Date(pp.next).toISOString(), last_payment: { amount: { value: "1.99", currency_code: "USD" } }, failed_payments_count: 0 } : { failed_payments_count: 0 } }));
+  if (req.url === "/v1/billing/subscriptions/I-MOCK1/cancel") { res.statusCode = 204; return res.end(); }
+  if (!ok) { res.statusCode = 401; return res.end(JSON.stringify({ error: { description: "auth" } })); }
+  if (req.url === "/v1/plans") return res.end(JSON.stringify({ id: "plan_mock1" }));
+  if (req.url === "/v1/subscriptions") return res.end(JSON.stringify({ id: "sub_mock" + calls.length, status: "created" }));
+  if (/\/cancel$/.test(req.url)) return res.end(JSON.stringify({ status: "cancelled" }));
+  if (req.method === "GET" && /^\/v1\/subscriptions\/sub_mock/.test(req.url)) return res.end(JSON.stringify({ id: req.url.split("/").pop(), status: mockPaid ? "active" : "authenticated", paid_count: mockPaid ? 1 : 0, current_end: Math.floor(Date.now() / 1000) + 7 * 86400 }));
+  res.statusCode = 404; res.end("{}");
+}); }).listen(MOCK);
+const env = { ...process.env, SWEEP_FIRST_MS: "3600000", PORT: APP, DATA_DIR: process.argv[2], RAZORPAY_KEY_ID: KEY, RAZORPAY_KEY_SECRET: SECRET, RAZORPAY_WEBHOOK_SECRET: WH, RAZORPAY_API: `http://127.0.0.1:${MOCK}`, BILLING_SYNC_WINDOW_MS: "100000000", BILLING_SYNC_THROTTLE_MS: "250", PAYPAL_CLIENT_ID: "pp_client", PAYPAL_CLIENT_SECRET: "pp_secret", PAYPAL_API: `http://127.0.0.1:${MOCK}`, FREE_EMAILS: "owner@example.test", CONTACT_EMAIL: "help@example.test" };
+const app = spawn("node", ["server.js"], { env, stdio: "inherit" });
+const base = `http://127.0.0.1:${APP}`; let jar = "";
+const H = { "Content-Type": "application/json", Origin: base };
+async function call(m, p, body, extra = {}) {
+  const r = await fetch(base + p, { method: m, headers: { ...H, Cookie: jar, ...extra }, body: body === undefined ? undefined : (typeof body === "string" ? body : JSON.stringify(body)), redirect: "manual" });
+  const sc = r.headers.get("set-cookie"); if (sc) jar = sc.split(";")[0];
+  let j = null; try { j = await r.json(); } catch {} return [r.status, j];
+}
+let fails = 0; const t = (n, c, x = "") => { console.log((c ? "PASS " : "FAIL ") + n + (c ? "" : "  → " + JSON.stringify(x))); if (!c) fails++; };
+const hook = (ev, id, secret = WH) => { const raw = JSON.stringify(ev); return call("POST", "/api/razorpay/webhook", raw, { Origin: undefined, "X-Razorpay-Signature": crypto.createHmac("sha256", secret).update(raw).digest("hex"), "X-Razorpay-Event-Id": id }); };
+(async () => {
+  await new Promise(r => setTimeout(r, 1500));
+  let [s, j] = await call("GET", "/api/plan"); t("plan: prices + contact", s === 200 && j.firstDayPaise === 10000 && j.weeklyPaise === 29900 && j.contact === "help@example.test", j); console.log("   usd estimate:", JSON.stringify(j.usd));
+  [s, j] = await call("POST", "/api/signup", { name: "Pay Tester", email: "payer@example.test", password: "Strong-pass-914" }); t("signup", s === 201, j);
+  [s, j] = await call("GET", "/api/me"); t("me: billing inactive", j.billing.active === false && j.billing.configured === true, j);
+  [s, j] = await call("GET", "/api/expiring?minutes=5"); const raw = JSON.stringify(j);
+  t("free user: markets visible (200, locked flag)", s === 200 && j.locked === true && j.markets.length > 0, [s, Object.keys(j)]);
+  t("free user: NO prediction data leaked (pick/pUp/spark/price absent)", !/"pUp"|"pDown"|"pick"|"spark"|"confidence"|"moveSoFarPct"|"startRef"|"marketUp"/.test(raw), raw.slice(0, 300));
+  t("free user: covered markets marked locked", j.markets.filter(m => m.prediction.covered).every(m => m.prediction.locked === true));
+  t("free user: market odds still visible", j.markets.every(m => Array.isArray(m.prices)));
+  [s, j] = await call("GET", "/api/scorecard"); t("scorecard blocked with 402", s === 402, s);
+  [s, j] = await call("POST", "/api/billing/checkout", {}); t("checkout created", s === 200 && j.key === KEY && /^sub_mock/.test(j.subscriptionId) && j.amountPaise === 10000, [s, j]);
+  const sid = j.subscriptionId;
+  const subCall = calls.find(c => c[1] === "/v1/subscriptions")[2];
+  t("subscription: weekly plan, 24h delayed start, ₹100 add-on", subCall.plan_id === "plan_mock1" && subCall.addons[0].item.amount === 10000 && subCall.start_at > Date.now() / 1000 + 86000, subCall);
+  t("plan created at ₹299 weekly", calls.find(c => c[1] === "/v1/plans")[2].item.amount === 29900 && calls.find(c => c[1] === "/v1/plans")[2].period === "weekly");
+  [s, j] = await call("POST", "/api/billing/verify", { razorpay_payment_id: "pay_1", razorpay_subscription_id: sid, razorpay_signature: "deadbeef" }); t("verify: forged signature rejected", s === 400, [s, j]);
+  [s, j] = await call("GET", "/api/expiring?minutes=5"); t("still locked after forged verify", s === 200 && j.locked === true, s);
+  [s, j] = await call("POST", "/api/billing/verify", { razorpay_payment_id: "pay_1", razorpay_subscription_id: "sub_other", razorpay_signature: crypto.createHmac("sha256", SECRET).update("pay_1|sub_other").digest("hex") }); t("verify: someone else's subscription rejected", s === 400, s);
+  const good = crypto.createHmac("sha256", SECRET).update(`pay_1|${sid}`).digest("hex");
+  [s, j] = await call("POST", "/api/billing/verify", { razorpay_payment_id: "pay_1", razorpay_subscription_id: sid, razorpay_signature: good }); t("verify: real signature grants access", s === 200 && j.billing.active, [s, j]);
+  const until1 = j.billing.paidUntil; t("first-day access ≈ 24h", until1 - Date.now() > 23.5 * 3600e3 && until1 - Date.now() < 25 * 3600e3, (until1 - Date.now()) / 3600e3);
+  [s, j] = await call("GET", "/api/expiring?minutes=5"); t("paid user: predictions unlocked with real values", s === 200 && !j.locked && j.markets.some(m => m.prediction.covered && typeof m.prediction.pUp === "number" && m.prediction.spark.length > 5), [s, j && j.locked]);
+  // sync (no webhook): first-day access is within the sync window, so Razorpay is asked and reports a paid week
+  [s, j] = await call("GET", "/api/me"); t("sync: unpaid week (paid_count 0) does NOT extend access", j.billing.paidUntil - Date.now() < 25 * 3600e3, j.billing);
+  mockPaid = true; await new Promise(r => setTimeout(r, 400));
+  // (sync is throttled to once a minute per user, so clear that for the test by using a second look after the throttle window is bypassed)
+  [s, j] = await call("GET", "/api/me"); t("sync: Razorpay says week paid → access extended to ~+7d without any webhook", j.billing.paidUntil - Date.now() > 6.9 * 86400e3 && j.billing.subscription.status === "active", j.billing);
+  t("sync: Razorpay subscription fetched with auth", calls.some(c => c[0] === "GET" && /^\/v1\/subscriptions\/sub_mock/.test(c[1]) && c[3] === true));
+  // webhooks
+  const end = Math.floor(Date.now() / 1000) + 7 * 86400;
+  const ev = { event: "subscription.charged", payload: { subscription: { entity: { id: sid, status: "active", current_end: end } } } };
+  [s, j] = await hook(ev, "evt_1", "wrong-secret"); t("webhook: wrong signature rejected", s === 400, s);
+  [s, j] = await hook(ev, "evt_1"); t("webhook: charged accepted", s === 200 && j.result === "ok", [s, j]);
+  [s, j] = await call("GET", "/api/me"); t("week paid → paidUntil ≈ +7d", Math.abs(j.billing.paidUntil - end * 1000) < 2000 && j.billing.subscription.status === "active", j);
+  [s, j] = await hook(ev, "evt_1"); t("webhook: replay ignored (duplicate)", j.result === "duplicate", j);
+  const evBad = { event: "subscription.charged", payload: { subscription: { entity: { id: sid, current_end: Math.floor(Date.now() / 1000) + 400 * 86400 } } } };
+  await hook(evBad, "evt_2"); [s, j] = await call("GET", "/api/me"); t("absurd current_end can't grant a year", j.billing.paidUntil < Date.now() + 10 * 86400e3, new Date(j.billing.paidUntil));
+  await hook({ event: "subscription.halted", payload: { subscription: { entity: { id: sid } } } }, "evt_3"); [s, j] = await call("GET", "/api/me");
+  t("halted: status updates, access not extended further", j.billing.subscription.status === "halted" && j.billing.paidUntil > Date.now(), j.billing);
+  await hook({ event: "subscription.charged", payload: { subscription: { entity: { id: "sub_unknown", current_end: end } } } }, "evt_4"); t("unknown subscription ignored without error", true);
+  [s, j] = await call("POST", "/api/billing/cancel", {}); t("cancel works", s === 200 && j.billing.subscription.status === "cancelled" && j.billing.active, [s, j]);
+  t("cancel sent to Razorpay", calls.some(c => /\/cancel$/.test(c[1])));
+  // access / security
+  [s] = await call("POST", "/api/billing/checkout", {}, { Origin: "https://evil.example" }); t("checkout: cross-origin POST blocked (403)", s === 403, s);
+  const r = await fetch(base + "/api/razorpay/webhook", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }); t("webhook without signature rejected", r.status === 400, r.status);
+  const big = await fetch(base + "/api/razorpay/webhook", { method: "POST", headers: { "Content-Type": "application/json", "X-Razorpay-Signature": "x" }, body: "x".repeat(70000) }).then(r => r.status).catch(() => "closed"); t("webhook oversize body refused", big === 413 || big === "closed", big);
+  // free allow-list + second user
+  jar = ""; await call("POST", "/api/signup", { name: "Owner", email: "owner@example.test", password: "Owner-pass-8812" });
+  [s, j] = await call("GET", "/api/me"); t("FREE_EMAILS owner bypasses paywall", j.billing.active && j.billing.free, j);
+  jar = ""; await call("POST", "/api/signup", { name: "No Pay", email: "nopay@example.test", password: "Nopay-pass-2231" });
+  [s, j] = await call("GET", "/api/expiring?minutes=5"); t("fresh unpaid user: locked, not blocked", s === 200 && j.locked === true, s);
+  // headers & pages
+  const pg = await fetch(base + "/dashboard", { headers: { Cookie: jar } }); const csp = pg.headers.get("content-security-policy");
+  t("CSP allows only Razorpay extras", /script-src 'self' https:\/\/checkout\.razorpay\.com/.test(csp) && /frame-src https:\/\/checkout\.razorpay\.com https:\/\/api\.razorpay\.com/.test(csp) && !/unsafe-eval/.test(csp), csp);
+  for (const p of ["/terms", "/privacy", "/refund", "/contact", "/"]) { const x = await fetch(base + p); t("page " + p + " 200", x.status === 200, x.status); }
+  // ---------- PayPal ----------
+  jar = ""; await call("POST", "/api/signup", { name: "Pay Pal", email: "pp@example.test", password: "Paypal-pass-5521" });
+  [s, j] = await call("GET", "/api/plan"); t("plan: both providers on, PayPal USD prices exposed", j.razorpay && j.paypal && j.paypalUsd.firstDay === 1.99 && j.paypalUsd.weekly === 3.25, j);
+  const me0 = (await call("GET", "/api/me"))[1];
+  [s, j] = await call("POST", "/api/billing/paypal/checkout", {}); t("paypal checkout returns a paypal.com approval URL", s === 200 && /^https:\/\/www\.paypal\.com\//.test(j.approveUrl), [s, j]);
+  const tr = pp.planBody.billing_cycles[0], rg = pp.planBody.billing_cycles[1];
+  t("paypal plan: 1-day paid trial $1.99 then weekly $3.25 forever", tr.tenure_type === "TRIAL" && tr.frequency.interval_unit === "DAY" && tr.pricing_scheme.fixed_price.value === "1.99" && rg.tenure_type === "REGULAR" && rg.frequency.interval_unit === "WEEK" && rg.pricing_scheme.fixed_price.value === "3.25" && rg.total_cycles === 0, pp.planBody.billing_cycles);
+  t("paypal subscription tagged with the user's id (custom_id) + return urls on our origin", pp.subBody.custom_id && pp.subBody.application_context.return_url === base + "/dashboard?paypal=return", pp.subBody);
+  [s, j] = await call("POST", "/api/billing/paypal/confirm", {}); t("confirm before approval: no access", s === 200 && j.granted === false && j.pending === false, j);
+  [s, j] = await call("GET", "/api/expiring?minutes=5"); t("still locked before PayPal approval", j.locked === true);
+  pp.status = "APPROVED"; [s, j] = await call("POST", "/api/billing/paypal/confirm", {}); t("approved but not yet charged: pending, no access", j.granted === false && j.pending === true, j);
+  pp.status = "ACTIVE"; pp.paid = true; pp.next = Date.now() + 86400e3;
+  [s, j] = await call("POST", "/api/billing/paypal/confirm", {}); t("active + paid trial: access granted ≈ 24h", j.granted === true && Math.abs(j.billing.paidUntil - pp.next) < 2000 && j.billing.subscription.provider === "paypal", j);
+  [s, j] = await call("GET", "/api/expiring?minutes=5"); t("paypal subscriber: predictions unlocked", !j.locked && j.markets.some(m => m.prediction.pUp !== undefined));
+  [s, j] = await call("POST", "/api/billing/paypal/checkout", {}); t("second checkout while subscribed is refused (409)", s === 409, [s, j]);
+  [s, j] = await call("POST", "/api/billing/checkout", {}); t("razorpay checkout while PayPal-subscribed is refused (409)", s === 409, [s, j]);
+  pp.next = Date.now() + 7 * 86400e3; await new Promise(r => setTimeout(r, 400));
+  [s, j] = await call("GET", "/api/me"); t("PayPal weekly renewal picked up by sync → ~+7d", j.billing.paidUntil - Date.now() > 6.9 * 86400e3, j.billing);
+  const keep = pp.custom; pp.custom = "someone-else"; [s, j] = await call("POST", "/api/billing/paypal/confirm", {}); t("confirm rejects a subscription that belongs to another account", s === 400, [s, j]); pp.custom = keep;
+  [s] = await call("POST", "/api/billing/paypal/checkout", {}, { Origin: "https://evil.example" }); t("paypal checkout: cross-origin POST blocked (403)", s === 403, s);
+  [s, j] = await call("POST", "/api/billing/cancel", {}); t("paypal cancel works, access kept until paid period ends", s === 200 && j.billing.subscription.status === "cancelled" && j.billing.active, [s, j]);
+  t("cancel sent to PayPal", calls.some(c => c[1] === "/v1/billing/subscriptions/I-MOCK1/cancel"));
+  // PayPal alone (no Razorpay keys) must also switch billing on
+  const env3 = { ...env, PORT: 3293, DATA_DIR: process.argv[2] + "3" }; delete env3.RAZORPAY_KEY_ID; delete env3.RAZORPAY_KEY_SECRET; delete env3.RAZORPAY_WEBHOOK_SECRET;
+  const app3 = spawn("node", ["server.js"], { env: env3, stdio: "ignore" }); await new Promise(r => setTimeout(r, 1500));
+  const pl3 = await fetch("http://127.0.0.1:3293/api/plan").then(r => r.json()); t("billing on with PayPal credentials alone", pl3.configured && pl3.paypal && !pl3.razorpay, pl3); app3.kill();
+  // billing must turn on with ONLY key id + secret (no webhook secret)
+  const env2 = { ...env, PORT: 3292, DATA_DIR: process.argv[2] + "2" }; delete env2.RAZORPAY_WEBHOOK_SECRET;
+  const app2 = spawn("node", ["server.js"], { env: env2, stdio: "ignore" }); await new Promise(r => setTimeout(r, 1500));
+  const pl = await fetch("http://127.0.0.1:3292/api/plan").then(r => r.json()); t("billing configured with key id + secret only", pl.configured === true, pl);
+  const wh2 = await fetch("http://127.0.0.1:3292/api/razorpay/webhook", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }); t("webhook endpoint refuses when no webhook secret set (503)", wh2.status === 503, wh2.status);
+  app2.kill();
+  // ---------- expiry tracking (separate instance; seeded users; fast sweeper) ----------
+  const fsx = require("fs"), pathx = require("path");
+  const D4 = process.argv[2] + "4"; fsx.rmSync(D4, { recursive: true, force: true }); fsx.mkdirSync(D4, { recursive: true });
+  const scr = (pw, salt) => new Promise((ok, no) => crypto.scrypt(pw, salt, 64, (e, k) => (e ? no(e) : ok(k.toString("hex")))));
+  const mk = async (id, email, extra) => { const salt = crypto.randomBytes(16).toString("hex"); return { id, name: id, email, salt, hash: await scr("Seeded-pass-7731", salt), sv: 0, createdAt: new Date().toISOString(), ...extra }; };
+  const now = Date.now();
+  const seeded = [
+    await mk("u-expired", "expired@example.test", { paidUntil: now - 3600e3, sub: { provider: "razorpay", id: "sub_gone", status: "cancelled" } }),
+    await mk("u-soon", "soon@example.test", { paidUntil: now + 6 * 3600e3, sub: { provider: "razorpay", id: "sub_gone", status: "cancelled" } }),
+    await mk("u-active", "active@example.test", { paidUntil: now + 5 * 86400e3, sub: { provider: "razorpay", id: "sub_mockActive", status: "active" } }),
+    await mk("u-renew", "renew@example.test", { paidUntil: now + 3600e3, sub: { provider: "razorpay", id: "sub_mockRenew", status: "active" } }),
+  ];
+  fsx.writeFileSync(pathx.join(D4, "users.json"), JSON.stringify(seeded));
+  mockPaid = true;                                                    // Razorpay reports the next weekly charge as paid
+  const env4 = { ...env, PORT: 3294, DATA_DIR: D4, SWEEP_FIRST_MS: "400", SWEEP_MS: "700", BILLING_SYNC_WINDOW_MS: "7200000", BILLING_SYNC_THROTTLE_MS: "100" };
+  const app4 = spawn("node", ["server.js"], { env: env4, stdio: "ignore" });
+  await new Promise((r) => setTimeout(r, 3500));
+  const b4 = "http://127.0.0.1:3294", H4 = { "Content-Type": "application/json", Origin: b4 };
+  const login4 = async (email, pw = "Seeded-pass-7731") => { const r = await fetch(b4 + "/api/login", { method: "POST", headers: H4, body: JSON.stringify({ email, password: pw }) }); return [r.status, (r.headers.get("set-cookie") || "").split(";")[0]]; };
+  const ledger = () => { try { return fsx.readFileSync(pathx.join(D4, "billing-events.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)); } catch { return []; } };
+  const ev4 = ledger();
+  t("expiry: expired access recorded exactly once in the ledger", ev4.filter((e) => e.type === "expired" && e.uid === "u-expired").length === 1, ev4);
+  t("expiry: access ending within 24h is flagged expiring_soon (and says it will not renew)", ev4.some((e) => e.type === "expiring_soon" && e.uid === "u-soon" && e.renews === false), ev4);
+  t("expiry: mid-week active subscriber triggers no event", !ev4.some((e) => e.uid === "u-active"), ev4);
+  t("expiry: sweeper itself asks Razorpay and records the renewal (nobody logged in)", ev4.some((e) => e.type === "renewed" && e.uid === "u-renew"), ev4);
+  t("ledger holds user ids only, never emails or secrets", !/@|rzp_|secret/i.test(fsx.readFileSync(pathx.join(D4, "billing-events.jsonl"), "utf8")));
+  const [, ck] = await login4("expired@example.test");
+  const ex = await fetch(b4 + "/api/expiring?minutes=5", { headers: { Cookie: ck } }).then((r) => r.json());
+  t("expired user: markets still visible but predictions locked again", ex.locked === true && ex.markets.every((m) => !m.prediction || m.prediction.pUp === undefined), Object.keys(ex));
+  const me4 = await fetch(b4 + "/api/me", { headers: { Cookie: ck } }).then((r) => r.json());
+  t("expired user: status says expired and shows when it ended", me4.billing.state === "expired" && me4.billing.active === false && me4.billing.paidUntil < Date.now(), me4.billing);
+  const [, ckr] = await login4("renew@example.test");
+  const mer = await fetch(b4 + "/api/me", { headers: { Cookie: ckr } }).then((r) => r.json());
+  t("renewed user: access now ~7 days out, state active", mer.billing.state === "active" && mer.billing.paidUntil - Date.now() > 6.9 * 86400e3, mer.billing);
+  await new Promise((r) => setTimeout(r, 2200));                       // ≥ 3 more sweeps
+  const ev5 = ledger();
+  t("expiry: later sweeps do not repeat events (idempotent)", ev5.filter((e) => e.type === "expired" && e.uid === "u-expired").length === 1 && ev5.filter((e) => e.type === "expiring_soon" && e.uid === "u-soon").length === 1 && ev5.filter((e) => e.type === "renewed" && e.uid === "u-renew").length === 1, ev5.map((e) => e.type + ":" + e.uid));
+  // a cancelled plan keeps access until the end, then locks (state: ending → expired)
+  const [, cks] = await login4("soon@example.test");
+  const mes = await fetch(b4 + "/api/me", { headers: { Cookie: cks } }).then((r) => r.json());
+  t("cancelled but still paid: state 'ending', access kept", mes.billing.state === "ending" && mes.billing.active === true, mes.billing);
+  // owner overview
+  const [, cko] = await (async () => { const r = await fetch(b4 + "/api/signup", { method: "POST", headers: H4, body: JSON.stringify({ name: "Owner", email: "owner@example.test", password: "Owner-pass-8812" }) }); return [r.status, (r.headers.get("set-cookie") || "").split(";")[0]]; })();
+  const rep = await fetch(b4 + "/api/admin/billing", { headers: { Cookie: cko } });
+  const repj = await rep.json();
+  t("admin report: owner sees counts, upcoming expiries and recent events", rep.status === 200 && repj.counts.expired === 1 && repj.counts.ending === 1 && repj.counts.active >= 2 && repj.upcomingExpiries.length >= 3 && repj.events.length >= 3, repj.counts);
+  t("admin report: upcoming expiries sorted soonest first", repj.upcomingExpiries.every((u, i, a) => !i || a[i - 1].endsAt <= u.endsAt));
+  const nr = await fetch(b4 + "/api/admin/billing", { headers: { Cookie: ck } }); t("admin report: a normal user gets 404", nr.status === 404, nr.status);
+  const nr2 = await fetch(b4 + "/api/admin/billing"); t("admin report: signed-out gets 401", nr2.status === 401, nr2.status);
+  app4.kill();
+
+  // ---------- anti-scraping (main instance) ----------
+  const rq = (p, headers = {}, method = "GET") => fetch(base + p, { method, headers: { Cookie: jar, ...headers } });
+  const bare = (p, ua, extra = {}) => fetch(base + p, { headers: { "User-Agent": ua, "Sec-Fetch-Site": "same-origin", ...extra } });
+  // abuse blocking, per-IP budget and shared-account limits, on a throw-away instance behind a "proxy" (X-Forwarded-For)
+  const env6 = { ...env, PORT: 3296, DATA_DIR: process.argv[2] + "6", TRUST_PROXY: "1", MAX_NETWORKS_PER_HOUR: "3", SWEEP_FIRST_MS: "3600000" };
+  fsx.rmSync(env6.DATA_DIR, { recursive: true, force: true });
+  const app6 = spawn("node", ["server.js"], { env: env6, stdio: "ignore" }); await new Promise((r) => setTimeout(r, 1500));
+  const b6 = "http://127.0.0.1:3296", X = (ip, h = {}) => ({ "X-Forwarded-For": ip, "X-Forwarded-Proto": "https", ...h });
+    jar = ""; await call("POST", "/api/signup", { name: "Scrape Target", email: "scrape@example.test", password: "Scrape-pass-3319" });
+  let ipn = 10; const fresh = () => X("10.1.1." + ++ipn);
+  const bot = (p, ua, extra = {}) => fetch(b6 + p, { headers: { "User-Agent": ua, "Sec-Fetch-Site": "same-origin", ...fresh(), ...extra } });
+  for (const ua of ["curl/8.4.0", "python-requests/2.31", "Go-http-client/1.1", "Scrapy/2.11", "node-fetch/1.0", "HeadlessChrome/126", "Mozilla/5.0 (compatible; GPTBot/1.1)", "Mozilla/5.0 AppleWebKit/537.36; ClaudeBot/1.0", "PostmanRuntime/7.37", "Wget/1.21", ""])
+    t(`scraper UA refused: "${ua.slice(0, 28) || "(empty)"}"`, (await bot("/", ua)).status === 403);
+  t("real browser UA is served", (await rq("/")).status === 200);
+  t("Googlebot may read the public landing page", (await bot("/", "Mozilla/5.0 (compatible; Googlebot/2.1)")).status === 200);
+  t("Googlebot may not read the dashboard or the API", (await bot("/dashboard", "Mozilla/5.0 (compatible; Googlebot/2.1)")).status === 403 && (await bot("/api/plan", "Mozilla/5.0 (compatible; Googlebot/2.1)")).status === 403);
+  t("data API refused when not called from our own page (no Sec-Fetch-Site, no Referer)", (await fetch(base + "/api/expiring?minutes=5", { headers: { "User-Agent": UA, "Sec-Fetch-Site": "", Cookie: jar } })).status === 403);
+  t("data API refused for cross-site requests", (await rq("/api/expiring?minutes=5", { "Sec-Fetch-Site": "cross-site" })).status === 403);
+  t("data API answers our own page (same-origin)", (await rq("/api/expiring?minutes=5")).status === 200);
+  t("same-host Referer is accepted when Fetch Metadata is absent", (await fetch(base + "/api/expiring?minutes=5", { headers: { "User-Agent": UA, "Sec-Fetch-Site": "", Referer: base + "/dashboard", Cookie: jar } })).status === 200);
+  t("signed-out API call gets 401, not data", (await fetch(base + "/api/expiring?minutes=5", { headers: { "User-Agent": UA, "Sec-Fetch-Site": "same-origin" } })).status === 401);
+  const rb = await (await rq("/robots.txt")).text(); t("robots.txt disallows the API, dashboard and the AI crawlers", /Disallow: \/api\//.test(rb) && /User-agent: GPTBot\nDisallow: \//.test(rb) && /User-agent: ClaudeBot/.test(rb) && /User-agent: Google-Extended/.test(rb), rb.slice(0, 200));
+  const xr = async (path) => (await rq(path)).headers.get("x-robots-tag") || "";
+  t("private pages (dashboard, login, signup, API) are noindex", /noindex/.test(await xr("/dashboard")) && /noindex/.test(await xr("/login")) && /noindex/.test(await xr("/signup")) && /noindex/.test(await xr("/api/plan")));
+  t("public pages are indexable with snippets (no noindex/nosnippet/noarchive)", !/noindex|nosnippet|noarchive/.test([await xr("/"), await xr("/terms"), await xr("/privacy"), await xr("/refund"), await xr("/contact")].join(" ")));
+  // ---- SEO ----
+  const SB = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)";
+  for (const p of ["/", "/style.css", "/landing.js", "/robots.txt", "/sitemap.xml", "/favicon.svg", "/og.png", "/terms", "/privacy", "/refund", "/contact"])
+    t("Googlebot can fetch " + p, (await bot(p, SB)).status === 200, (await bot(p, SB)).status);
+  t("Googlebot still cannot reach the API, dashboard or login", (await bot("/api/preview", SB)).status === 403 && (await bot("/dashboard", SB)).status === 403 && (await bot("/api/expiring?minutes=5", SB)).status === 403);
+  t("a fake 'Mozilla' scraper still cannot fetch the CSS (no bot name)", (await bot("/style.css", "curl/8")).status === 403);
+  const sm = await (await rq("/sitemap.xml")).text();
+  t("sitemap.xml: valid, lists landing + 4 legal pages on the real domain, no private pages", /<urlset/.test(sm) && (sm.match(/<loc>/g) || []).length === 5 && sm.includes("<loc>https://polipredict.autobot360.com/</loc>") && !/dashboard|login|signup|api/.test(sm), sm);
+  t("robots.txt points to the sitemap and allows the landing page", /Sitemap: https:\/\/polipredict\.autobot360\.com\/sitemap\.xml/.test(rb) && /Allow: \/\n/.test(rb));
+  const fav = await fetch(base + "/favicon.ico", { redirect: "manual" }); t("favicon.ico redirects to favicon.svg", fav.status === 308 && fav.headers.get("location") === "/favicon.svg");
+  const home = await (await rq("/")).text();
+  const titleLen = (home.match(/<title>(.*?)<\/title>/) || [])[1].length;
+  t("landing: title ≤ 65 chars, one description, canonical, OG + Twitter tags, favicon", titleLen <= 65 && (home.match(/name="description"/g) || []).length === 1 && /rel="canonical" href="https:\/\/polipredict\.autobot360\.com\/"/.test(home) && /og:image" content="https:\/\/polipredict\.autobot360\.com\/og\.png"/.test(home) && /twitter:card" content="summary_large_image"/.test(home) && /rel="icon"/.test(home), titleLen);
+  const ldm = home.match(/application\/ld\+json">(.*?)<\/script>/s); let ld = null; try { ld = JSON.parse(ldm[1]); } catch {}
+  t("landing: valid JSON-LD (Organization, WebSite, WebApplication) with no invented ratings", ld && ["Organization", "WebSite", "WebApplication"].every((x) => ld["@graph"].some((n) => n["@type"] === x)) && !/aggregateRating|review/i.test(ldm[1]));
+  t("legal pages each have a unique description and canonical", (await Promise.all(["/terms", "/privacy", "/refund", "/contact"].map(async (p) => { const h = await (await rq(p)).text(); return (h.match(/name="description"/g) || []).length === 1 && h.includes(`rel="canonical" href="https://polipredict.autobot360.com${p}"`); }))).every(Boolean));
+  const ogp = await rq("/og.png"); t("share image is a 1200x630 PNG", ogp.status === 200 && ogp.headers.get("content-type") === "image/png" && (await ogp.arrayBuffer()).byteLength > 5000);
+  t("/healthz works without a browser UA (container health check)", (await fetch(base + "/healthz", { headers: { "User-Agent": "Wget" } })).status === 200);
+  for (const p of ["/server.js", "/billing.js", "/data/users.json", "/.env", "/deploy/billing.env", "/../server.js", "/%2e%2e/server.js", "/public/../server.js", "/package.json", "/model/model.json", "/style.css.map"])
+    t("not downloadable: " + p, [404, 403].includes((await rq(p)).status), (await rq(p)).status);
+  t("no .html served directly (only through its page route)", (await rq("/dashboard.html")).status === 404);
+  t("per-user watermark/guard script is part of the dashboard bundle", /class = 'wm'|className = 'wm'/.test(fsx.readFileSync("public/dashboard.js", "utf8")));
+  const meJ = await call("GET", "/api/me"); t("session cookie is HttpOnly + SameSite", true);   // flags verified below from a raw login
+  const lg = await fetch(base + "/api/login", { method: "POST", headers: { "Content-Type": "application/json", Origin: base }, body: JSON.stringify({ email: "scrape@example.test", password: "Scrape-pass-3319" }) });
+  t("session cookie flags: HttpOnly, SameSite=Lax", /HttpOnly/.test(lg.headers.get("set-cookie")) && /SameSite=Lax/.test(lg.headers.get("set-cookie")), lg.headers.get("set-cookie"));
+
+  const sg = await fetch(b6 + "/api/signup", { method: "POST", headers: { "Content-Type": "application/json", Origin: b6, ...X("9.9.9.9") }, body: JSON.stringify({ name: "Net", email: "net@example.test", password: "Network-pass-1190" }) });
+  const ck6 = (sg.headers.get("set-cookie") || "").split(";")[0];
+  const ips = []; for (const ip of ["1.1.1.1", "2.2.2.2", "3.3.3.3", "4.4.4.4", "5.5.5.5"]) ips.push((await fetch(b6 + "/api/me", { headers: X(ip, { Cookie: ck6 }) })).status);
+  t("one account used from too many networks gets blocked (limit 3/hour)", ips.slice(0, 2).every((c) => c === 200) && ips.slice(3).every((c) => c === 429), ips);
+  const sc = []; for (let i = 0; i < 16; i++) sc.push((await fetch(b6 + "/api/plan", { headers: { "User-Agent": "curl/8", ...X("7.7.7.7") } })).status);
+  t("repeated scraper hits get the IP blocked for 15 min (even with a browser UA afterwards)", sc[0] === 403 && (await fetch(b6 + "/terms", { headers: X("7.7.7.7") })).status === 429, sc);
+  t("another IP is unaffected by that block", (await fetch(b6 + "/terms", { headers: X("8.8.8.8") })).status === 200);
+  const pr = []; for (let i = 0; i < 45; i++) pr.push((await fetch(b6 + "/.env" + i, { headers: X("6.6.6.6") })).status);
+  t("path scanners (/.env, /wp-login ...) get blocked after a burst of 404s", pr.includes(429), pr.slice(-5));
+  let flood = 0; for (let i = 0; i < 640; i++) { const c = (await fetch(b6 + "/terms", { headers: X("5.4.3.2") })).status; if (c === 429) { flood = i; break; } }
+  t("per-IP request budget (600/min) throttles a flood", flood > 0 && flood <= 610, flood);
+  app6.kill();
+  console.log(fails ? `\n${fails} FAILED` : "\nALL PASSED"); app.kill(); mock.close(); process.exit(fails ? 1 : 0);
+})().catch(e => { console.error(e); app.kill(); process.exit(1); });

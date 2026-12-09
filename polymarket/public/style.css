@@ -287,3 +287,10 @@ body.dx .btn.paypal{background:#ffc439;border-color:#ffc439;color:#111;box-shado
 .pp-note{font-size:12px;color:var(--muted);margin-top:12px}.pp-note[hidden]{display:none}
 .notice{padding:12px 16px;margin-bottom:16px;border-radius:8px;border:1px solid var(--line2);background:var(--panel);font-size:14px}.notice[hidden]{display:none}
 .notice.bad{border-color:rgba(229,72,77,.5);color:#f0868a}
+
+/* copy deterrents: no text selection or printing of the dashboard, plus an account watermark over everything */
+body.dx{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+body.dx input,body.dx textarea{-webkit-user-select:text;user-select:text}
+body.dx img{-webkit-user-drag:none;user-drag:none;pointer-events:none}
+.wm{position:fixed;inset:0;z-index:9999;pointer-events:none;background-repeat:repeat}
+@media print{body.dx *{display:none!important}body.dx::before{content:"Printing is disabled";display:block;padding:40px;color:#000}}

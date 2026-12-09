@@ -33,6 +33,20 @@ module.exports = function createBilling({ DATA_DIR, readUsers, writeUsers, log }
   const SYNC_WINDOW = Number(env.BILLING_SYNC_WINDOW_MS) || 2 * 3600_000;   // start checking Razorpay this long before access ends
   const FILE = path.join(DATA_DIR, "billing.json");
   const DAY = 86400_000;
+  const ADMINS = new Set((env.ADMIN_EMAILS || env.FREE_EMAILS || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean));
+
+  // ---------- ledger: an append-only record of every money / access event (user ids only, never card data or emails) ----------
+  const LEDGER = path.join(DATA_DIR, "billing-events.jsonl");
+  const iso = (t) => (t ? new Date(t).toISOString() : null);
+  function event(type, u, data = {}) {
+    try {
+      try { if (fs.statSync(LEDGER).size > 5_000_000) fs.renameSync(LEDGER, LEDGER + ".1"); } catch {}
+      fs.appendFileSync(LEDGER, JSON.stringify({ ts: new Date().toISOString(), type, uid: u && u.id, provider: u && u.sub && u.sub.provider, ...data }) + "\n", { mode: 0o600 });
+    } catch (e) { log("billing ledger write failed:", e.message); }
+  }
+  function recentEvents(n = 100) {
+    try { return fs.readFileSync(LEDGER, "utf8").trim().split("\n").slice(-n).map((l) => JSON.parse(l)).reverse(); } catch { return []; }
+  }
 
   let state = { planId: env.RAZORPAY_PLAN_ID || null, planAmount: env.RAZORPAY_PLAN_ID ? WEEK_PAISE : null, events: [] };
   try { state = { ...state, ...JSON.parse(fs.readFileSync(FILE, "utf8")) }; } catch {}
@@ -87,6 +101,8 @@ module.exports = function createBilling({ DATA_DIR, readUsers, writeUsers, log }
   const status = (u) => ({
     configured, active: entitled(u), free: configured && isFree(u),
     paidUntil: u.paidUntil || null, subscription: u.sub ? { status: u.sub.status, provider: u.sub.provider || "razorpay" } : null,
+    // what the plan card shows: still running / running but will not renew / ended
+    state: !configured ? "open" : isFree(u) ? "owner" : (u.paidUntil || 0) > Date.now() ? (u.sub && u.sub.status === "cancelled" ? "ending" : "active") : u.paidUntil ? "expired" : "free",
   });
   function patchUser(id, fn) {
     const users = readUsers(); const i = users.findIndex((x) => x.id === id);
@@ -113,6 +129,7 @@ module.exports = function createBilling({ DATA_DIR, readUsers, writeUsers, log }
       notes: { uid: user.id },
     });
     patchUser(user.id, (u) => { u.sub = { provider: "razorpay", id: sub.id, status: "created", startAt }; });
+    event("checkout_created", user, { provider: "razorpay", amountPaise: FIRST_PAISE });
     return { key: KEY_ID, subscriptionId: sub.id, name: user.name, email: user.email, amountPaise: FIRST_PAISE };
   }
   function verifyCheckout(user, b) {
@@ -123,7 +140,9 @@ module.exports = function createBilling({ DATA_DIR, readUsers, writeUsers, log }
     if (a.length !== g.length || !crypto.timingSafeEqual(a, g)) throw bad("Payment could not be verified.");
     // First day paid: access until the weekly billing starts (plus a 30 min grace for the first webhook to land).
     const until = user.sub.startAt * 1000 + 30 * 60_000;
-    return patchUser(user.id, (u) => { u.paidUntil = Math.max(u.paidUntil || 0, until); u.sub.status = "authenticated"; u.sub.paymentId = pay; });
+    const done = patchUser(user.id, (u) => { u.paidUntil = Math.max(u.paidUntil || 0, until); u.sub.status = "authenticated"; u.sub.paymentId = pay; });
+    event("access_granted", done, { source: "razorpay_verify", until: iso(done.paidUntil), paymentId: pay });
+    return done;
   }
   // ---------- PayPal ----------
   async function createPaypalCheckout(user, origin) {
@@ -131,11 +150,22 @@ module.exports = function createBilling({ DATA_DIR, readUsers, writeUsers, log }
     guardNewCheckout(user);
     const { id, approveUrl } = await pp.createSubscription(user, origin);
     patchUser(user.id, (u) => { u.sub = { provider: "paypal", id, status: "approval_pending" }; });
+    event("checkout_created", user, { provider: "paypal" });
     return { approveUrl };
   }
   // Grant access from what PayPal itself reports. Called when the browser returns from PayPal, and by sync().
-  function applyPaypal(userId, s) {
-    return patchUser(userId, (u) => {
+  // Writes the change, then records what it did: a new/extended paid period, or a status change.
+  function track(userId, source, fn) {
+    let before = 0, prev = null;
+    const u = patchUser(userId, (x) => { before = x.paidUntil || 0; prev = x.sub && x.sub.status; fn(x); });
+    if (u) {
+      if ((u.paidUntil || 0) > before) event(before > Date.now() ? "renewed" : "access_granted", u, { source, until: iso(u.paidUntil) });
+      if (u.sub && u.sub.status !== prev) event("status_changed", u, { source, from: prev, to: u.sub.status });
+    }
+    return u;
+  }
+  function applyPaypal(userId, s, source = "paypal_sync") {
+    return track(userId, source, (u) => {
       u.sub.status = s.status.toLowerCase();
       if (s.status === "ACTIVE" && s.paidUntil && s.paidUntil > Date.now() && s.paidUntil < Date.now() + 10 * DAY) u.paidUntil = Math.max(u.paidUntil || 0, s.paidUntil);
     });
@@ -144,7 +174,7 @@ module.exports = function createBilling({ DATA_DIR, readUsers, writeUsers, log }
     if (!user.sub || user.sub.provider !== "paypal") throw bad("No PayPal checkout in progress.", 409);
     const s = await pp.getSubscription(user.sub.id);
     if (s.customId !== user.id) throw bad("This PayPal subscription does not belong to your account.");
-    const u = applyPaypal(user.id, s);
+    const u = applyPaypal(user.id, s, "paypal_return");
     const granted = (u.paidUntil || 0) > Date.now();
     // PayPal activates a subscription a few seconds after approval; the browser keeps asking while "pending"
     const pending = !granted && ["APPROVED", "ACTIVE", "APPROVAL_PENDING"].includes(s.status) && s.status !== "APPROVAL_PENDING";
@@ -158,12 +188,14 @@ module.exports = function createBilling({ DATA_DIR, readUsers, writeUsers, log }
       // PayPal cancels immediately, so first record how long the user has already paid for.
       try { applyPaypal(user.id, await pp.getSubscription(user.sub.id)); } catch (e) { log("billing: pre-cancel paypal read failed:", e.message); }
       await pp.cancel(user.sub.id);
-      patchUser(user.id, (u) => { u.sub.status = "cancelled"; });
+      const c = patchUser(user.id, (u) => { u.sub.status = "cancelled"; });
+      event("cancelled", c, { accessUntil: iso(c.paidUntil) });
       return;
     }
     // Razorpay: once billing has started, stop at the end of the paid week; before the first charge, cancel straight away.
     await rzp("POST", `/v1/subscriptions/${encodeURIComponent(user.sub.id)}/cancel`, { cancel_at_cycle_end: user.sub.status === "active" ? 1 : 0 });
-    patchUser(user.id, (u) => { u.sub.status = "cancelled"; });     // access still runs until paidUntil
+    const c = patchUser(user.id, (u) => { u.sub.status = "cancelled"; });     // access still runs until paidUntil
+    event("cancelled", c, { accessUntil: iso(c.paidUntil) });
   }
 
   // ---------- sync: ask Razorpay instead of waiting for a webhook ----------
@@ -180,7 +212,7 @@ module.exports = function createBilling({ DATA_DIR, readUsers, writeUsers, log }
     try {
       if (user.sub.provider === "paypal") return applyPaypal(user.id, await pp.getSubscription(user.sub.id)) || user;
       const s = await rzp("GET", `/v1/subscriptions/${encodeURIComponent(user.sub.id)}`);
-      return patchUser(user.id, (u) => {
+      return track(user.id, "razorpay_sync", (u) => {
         u.sub.status = String(s.status || u.sub.status);
         const end = Number(s.current_end) * 1000;
         // paid_count >= 1 means at least one weekly charge succeeded; current_end is the end of that paid week (sanity-bounded)
@@ -204,7 +236,7 @@ module.exports = function createBilling({ DATA_DIR, readUsers, writeUsers, log }
       if (!u) log("billing: webhook for unknown subscription", sub.id);
       else {
         const name = String(ev.event || "").replace("subscription.", "");
-        patchUser(u.id, (x) => {
+        track(u.id, "razorpay_webhook", (x) => {
           x.sub = { ...(x.sub || {}), id: sub.id, status: name === "charged" ? "active" : name };
           if (name === "charged") {
             // current_end = end of the week just paid for; sanity-bound it so a odd payload can't grant years of access
@@ -220,5 +252,43 @@ module.exports = function createBilling({ DATA_DIR, readUsers, writeUsers, log }
     return "ok";
   }
 
-  return { configured, plan, status, entitled, sync, createCheckout, verifyCheckout, createPaypalCheckout, confirmPaypal, cancel, handleWebhook };
+  // ---------- expiry tracking: runs every few minutes, independent of anyone being logged in ----------
+  // 1) asks the provider about subscriptions near their end (so a renewal is recorded even if the user never comes back)
+  // 2) records `expiring_soon` once per period (≤24h left) and `expired` once when access actually ends
+  async function sweep() {
+    if (!configured) return { checked: 0, expired: 0, expiringSoon: 0 };
+    const now = Date.now(); let checked = 0, expired = 0, soon = 0;
+    for (const u0 of readUsers()) {
+      if (isFree(u0) || !(u0.paidUntil || u0.sub)) continue;
+      let u = u0;
+      if (u.sub && u.sub.id && !["created", "approval_pending"].includes(u.sub.status) && (u.paidUntil || 0) < now + SYNC_WINDOW && checked < 25) {
+        u = (await sync(u)) || u; checked++;
+      }
+      const exp = u.paidUntil || 0;
+      if (exp && exp <= now && u.expiredFor !== exp) {
+        patchUser(u.id, (x) => { x.expiredFor = exp; });
+        event("expired", u, { endedAt: iso(exp), providerStatus: u.sub && u.sub.status }); expired++;
+      } else if (exp > now && exp - now <= DAY && u.warnedFor !== exp) {
+        patchUser(u.id, (x) => { x.warnedFor = exp; });
+        event("expiring_soon", u, { endsAt: iso(exp), renews: !!(u.sub && ["active", "authenticated"].includes(u.sub.status)) }); soon++;
+      }
+    }
+    return { checked, expired, expiringSoon: soon };
+  }
+  // owner-only overview for GET /api/admin/billing
+  const isAdmin = (u) => ADMINS.has(u.email);
+  function report() {
+    const now = Date.now(), users = readUsers();
+    const c = { total: users.length, owners: 0, free: 0, active: 0, ending: 0, expired: 0 };
+    const upcoming = [];
+    for (const u of users) {
+      const s = status(u).state;
+      if (s === "owner") c.owners++; else if (s === "free") c.free++; else if (s === "active") c.active++; else if (s === "ending") c.ending++; else if (s === "expired") c.expired++;
+      if (u.paidUntil && u.paidUntil > now) upcoming.push({ email: u.email, provider: (u.sub && u.sub.provider) || null, status: u.sub && u.sub.status, endsAt: iso(u.paidUntil), renews: !!(u.sub && ["active", "authenticated"].includes(u.sub.status)) });
+    }
+    upcoming.sort((a, b) => a.endsAt.localeCompare(b.endsAt));
+    return { generatedAt: iso(now), counts: c, upcomingExpiries: upcoming.slice(0, 100), events: recentEvents(100) };
+  }
+
+  return { configured, isAdmin, sweep, report, plan, status, entitled, sync, createCheckout, verifyCheckout, createPaypalCheckout, confirmPaypal, cancel, handleWebhook };
 };

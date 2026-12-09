@@ -85,6 +85,48 @@ const lockedOut = (email, ip) => over(`${email}|${ip}`, 8) || over(email, 40);
 const noteFail = (email, ip) => { bump(`${email}|${ip}`); bump(email); };
 setInterval(() => { const now = Date.now(); for (const [k, v] of failed) if (v.until < now) failed.delete(k); }, 60_000).unref();
 
+// ---------- anti-scraping ----------
+// Nothing a browser can display can be made impossible to copy; the goal is to make bulk copying slow, noisy and attributable:
+//   * automation clients (curl, python, headless browsers, AI/SEO crawlers) are refused; real browsers send "Mozilla/5.0" plus Fetch Metadata
+//   * data APIs only answer requests that came from our own pages (Sec-Fetch-Site: same-origin, or a same-host Referer)
+//   * every IP has a request budget; repeat offenders are blocked for 15 minutes
+//   * every account has a request budget and a limit on how many different networks it may be used from (shared / resold logins)
+const BOT_UA = /(curl|wget|python|scrapy|httpx|aiohttp|urllib|libwww|go-http|okhttp|java\/|apache-http|node-fetch|undici|axios|got\/|ruby|php|perl|guzzle|postman|insomnia|httpie|headless|phantomjs|selenium|puppeteer|playwright|crawl|spider|scrape|bot\b|gptbot|claudebot|ccbot|perplexity|bytespider|amazonbot|petalbot|semrush|ahrefs|mj12|dotbot|slurp|facebookexternalhit)/i;
+const SEARCH_OK = /(googlebot|bingbot|duckduckbot|applebot(?!-extended))/i;   // real search engines: public pages + the files they need to render them
+const PUBLIC_PATHS = new Set(["/", "/terms", "/privacy", "/refund", "/contact", "/sitemap.xml", "/favicon.svg", "/favicon.ico", "/og.png"]);
+const publicForSearch = (p) => PUBLIC_PATHS.has(p) || /^\/[\w.-]+\.(css|js|svg|png)$/.test(p);   // never /api/ or /dashboard
+const looksAutomated = (ua, p) => {
+  if (SEARCH_OK.test(ua)) return !publicForSearch(p);
+  return !/^Mozilla\//.test(ua) || BOT_UA.test(ua);
+};
+const sameSiteFetch = (req) => {
+  const s = req.headers["sec-fetch-site"];
+  if (s) return s === "same-origin";
+  try { return new URL(req.headers.referer || "").host === req.headers.host; } catch { return false; }
+};
+const strikes = new Map(), banned = new Map();
+function strike(ip, n = 1) {
+  const now = Date.now(), s = (strikes.get(ip) || []).filter((t) => now - t < 600_000);
+  for (let i = 0; i < n; i++) s.push(now);
+  strikes.set(ip, s);
+  if (s.length >= 12) { banned.set(ip, now + 15 * 60_000); strikes.delete(ip); log("blocked", ip, "for 15 min (abuse)"); }
+}
+const isBanned = (ip) => { const t = banned.get(ip); if (!t) return false; if (t < Date.now()) { banned.delete(ip); return false; } return true; };
+setInterval(() => { const now = Date.now(); for (const [k, t] of banned) if (t < now) banned.delete(k); for (const [k, v] of strikes) if (!v.length || now - v[v.length - 1] > 600_000) strikes.delete(k); }, 60_000).unref();
+const userIps = new Map();                                              // uid -> Map(ip -> last seen)
+const MAX_NETWORKS = Number(process.env.MAX_NETWORKS_PER_HOUR) || 4;
+function tooManyNetworks(uid, ip) {
+  const now = Date.now(), m = userIps.get(uid) || new Map();
+  for (const [k, t] of m) if (now - t > 3600_000) m.delete(k);
+  m.set(ip, now); userIps.set(uid, m);
+  return m.size > MAX_NETWORKS;
+}
+setInterval(() => { const now = Date.now(); for (const [u, m] of userIps) { for (const [k, t] of m) if (now - t > 3600_000) m.delete(k); if (!m.size) userIps.delete(u); } }, 300_000).unref();
+const SITE = (process.env.SITE_URL || "https://polipredict.autobot360.com").replace(/\/$/, "");
+const ROBOTS = "User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /dashboard\nDisallow: /login\nDisallow: /signup\n\nSitemap: " + SITE + "/sitemap.xml\n\n" +
+  ["GPTBot", "ChatGPT-User", "OAI-SearchBot", "ClaudeBot", "Claude-Web", "anthropic-ai", "CCBot", "PerplexityBot", "Bytespider", "Amazonbot", "Google-Extended", "Applebot-Extended", "cohere-ai", "Diffbot", "FacebookBot", "meta-externalagent", "AhrefsBot", "SemrushBot", "MJ12bot", "DotBot", "PetalBot"]
+    .map((b) => `User-agent: ${b}\nDisallow: /\n`).join("\n");
+
 // ---------- signed session cookie (HMAC, expiry, per-user session version for revocation) ----------
 const sign = (s) => crypto.createHmac("sha256", SECRET).update(s).digest("base64url");
 const makeToken = (u) => { const body = `${u.id}.${Date.now() + SESSION_TTL}.${u.sv || 0}`; return `${body}.${sign(body)}`; };
@@ -116,7 +158,9 @@ const RZP = "https://checkout.razorpay.com https://api.razorpay.com";
 const CSP = `default-src 'none'; script-src 'self' https://checkout.razorpay.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; ` +
   `connect-src 'self' ${RZP} https://lumberjack.razorpay.com; frame-src ${RZP}; ` +
   "base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'";
-function securityHeaders(req, res) {
+function securityHeaders(req, res, p) {
+  // public pages (landing, legal) are indexable with snippets; the app, login and API stay out of search indexes
+  if (p === "/dashboard" || p === "/login" || p === "/signup" || p.startsWith("/api/")) res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive, nosnippet, noai, noimageai");
   res.setHeader("Content-Security-Policy", CSP);
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "DENY");
@@ -306,11 +350,26 @@ function serveAsset(req, res, file, type) {
 const server = http.createServer(async (req, res) => {
   const t0 = Date.now();
   res.on("finish", () => { const pth = (req.url || "").split("?")[0]; if (res.statusCode >= 400 || req.method === "POST") log(clientIp(req), req.method, pth, res.statusCode, Date.now() - t0 + "ms"); });
-  securityHeaders(req, res);
   try {
     const url = new URL(req.url, "http://localhost");
     const p = url.pathname;
     const ip = clientIp(req);
+    securityHeaders(req, res, p);
+    if (p === "/healthz") return send(req, res, 200, "text/plain", "ok", { "Cache-Control": "no-store" });     // container healthcheck, exempt from the filters
+    if (p === "/robots.txt") return send(req, res, 200, "text/plain; charset=utf-8", ROBOTS, { "Cache-Control": "public, max-age=3600" });
+    if (p === "/favicon.ico") { res.writeHead(308, { Location: "/favicon.svg" }); return res.end(); }
+    if (p === "/sitemap.xml") {
+      const urls = ["/", "/terms", "/privacy", "/refund", "/contact"].map((u) => {
+        let last = ""; try { last = fs.statSync(path.join(PUBLIC_DIR, PAGES[u])).mtime.toISOString().slice(0, 10); } catch {}
+        return `  <url><loc>${SITE}${u === "/" ? "/" : u}</loc>${last ? `<lastmod>${last}</lastmod>` : ""}</url>`;
+      });
+      return send(req, res, 200, "application/xml; charset=utf-8", `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n</urlset>\n`, { "Cache-Control": "public, max-age=3600" });
+    }
+    if (isBanned(ip)) return send(req, res, 429, "text/plain", "Too many requests", { "Retry-After": "900" });
+    if (limited("g:" + ip, 600, 60_000)) { strike(ip, 2); return send(req, res, 429, "text/plain", "Too many requests", { "Retry-After": "60" }); }
+    const ua = String(req.headers["user-agent"] || "");
+    if (p !== "/api/razorpay/webhook" && looksAutomated(ua, p)) { strike(ip); return send(req, res, 403, "text/plain", "Forbidden"); }
+    if (p.startsWith("/api/") && req.method === "GET" && !sameSiteFetch(req)) { strike(ip); return json(req, res, 403, { error: "Forbidden" }); }
 
     if (p.startsWith("/api/")) {
       // Razorpay → us. Server-to-server (no browser Origin), so it is authenticated by its HMAC signature instead of CSRF checks.
@@ -380,7 +439,9 @@ const server = http.createServer(async (req, res) => {
       let user = currentUser(req);
       if (!user) return json(req, res, 401, { error: "Not signed in" });
       user = await billing.sync(user);                              // picks up weekly renewals straight from Razorpay
-      if (limited("user:" + user.id, 180, 60_000)) return json(req, res, 429, { error: "Too many requests" });
+      if (limited("user:" + user.id, 90, 60_000) || limited("userday:" + user.id, 20000, 86400_000)) return json(req, res, 429, { error: "Too many requests" });
+      if (tooManyNetworks(user.id, ip)) { log("account used from too many networks:", user.id); return json(req, res, 429, { error: "This account is being used from too many places at once. Try again later." }); }
+      if (p === "/api/admin/billing" && req.method === "GET") return billing.isAdmin(user) ? json(req, res, 200, billing.report()) : json(req, res, 404, { error: "Not found" });
       if (p === "/api/me" && req.method === "GET") return json(req, res, 200, { name: user.name, email: user.email, billing: billing.status(user) });
       if (p === "/api/billing/checkout" && req.method === "POST") {
         if (limited("checkout:" + user.id, 8, 3600_000)) return json(req, res, 429, { error: "Too many attempts. Try again later." });
@@ -429,6 +490,7 @@ const server = http.createServer(async (req, res) => {
     if (MIME[ext] && file.startsWith(PUBLIC_DIR + path.sep) && !p.split("/").some((s) => s.startsWith("."))) {
       if (serveAsset(req, res, file, MIME[ext])) return;
     }
+    if (limited("nf:" + ip, 20, 60_000)) strike(ip);               // path scanners (/.env, /wp-login ...)
     send(req, res, 404, "text/plain", "Not found");
   } catch (e) {
     if (e.code === 503) return json(req, res, 503, { error: e.message && e.message !== "busy" ? e.message : "Server busy, try again." });
@@ -447,6 +509,9 @@ server.maxHeadersCount = 50;
 server.listen(PORT, HOST, () => {
   log(`Polipredict → http://${HOST}:${PORT}  (proxy-trusted: ${TRUST_PROXY}, data: ${DATA_DIR})`);
   tracker.start(() => expiring(5));    // background live track record (logs + grades predictions)
+  const sweep = () => billing.sweep().then((r) => { if (r.expired || r.expiringSoon) log("billing sweep:", JSON.stringify(r)); }).catch((e) => log("billing sweep failed:", e.message));
+  setTimeout(sweep, Number(process.env.SWEEP_FIRST_MS) || 30_000).unref();
+  setInterval(sweep, Number(process.env.SWEEP_MS) || 5 * 60_000).unref();       // expiry tracking
 });
 
 const shutdown = (sig) => { log(sig, "— shutting down"); tracker.flush(); server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 5000).unref(); };

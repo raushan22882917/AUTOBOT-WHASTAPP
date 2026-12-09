@@ -52,20 +52,28 @@ async function startPayment() {
     rz.open();
   } catch (e) { err(e.message); $('pay').disabled = false; }
 }
+function left(ms) {
+  const m = Math.max(0, Math.floor(ms / 60000)), dd = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60);
+  return dd ? dd + 'd ' + h + 'h' : h ? h + 'h ' + (m % 60) + 'm' : (m % 60) + 'm';
+}
+let planB = null;
 function showPlan(b) {
   if (!b || !b.configured) return;                      // billing off → everything is open, no plan card
-  const d = b.paidUntil ? new Date(b.paidUntil).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : null;
-  const cancelled = b.subscription && b.subscription.status === 'cancelled';
+  planB = b;
+  const when = b.paidUntil ? new Date(b.paidUntil).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : null;
   $('planCard').hidden = false; $('subscribe').hidden = true; $('cancel').hidden = true;
-  if (b.free) { $('planTitle').textContent = 'Owner access'; $('planText').textContent = 'No payment needed'; return; }
-  if (!b.active) {
-    $('planTitle').textContent = b.subscription ? 'Plan expired' : 'Free plan';
-    $('planText').textContent = 'AI predictions are locked'; $('subscribe').hidden = false; return;
+  if (b.state === 'owner' || b.free) { $('planTitle').textContent = 'Owner access'; $('planText').textContent = 'No payment needed'; return; }
+  if (b.state === 'expired' || (!b.active && b.subscription)) {
+    $('planTitle').textContent = 'Plan expired'; $('planText').textContent = 'Ended ' + when + '. AI predictions are locked'; $('subscribe').hidden = false; return;
   }
-  $('planTitle').textContent = cancelled ? 'Plan cancelled' : 'Plan active';
-  $('planText').textContent = (cancelled ? 'Access ends ' : 'Paid until ') + d;
-  $('cancel').hidden = !!cancelled;
+  if (!b.active) { $('planTitle').textContent = 'Free plan'; $('planText').textContent = 'AI predictions are locked'; $('subscribe').hidden = false; return; }
+  const ending = b.state === 'ending';
+  const ms = b.paidUntil - Date.now();
+  $('planTitle').textContent = ending ? 'Plan ends in ' + left(ms) : 'Plan active';
+  $('planText').textContent = ending ? 'Cancelled. Access until ' + when : (ms < 86400000 ? 'Renews or ends in ' + left(ms) + ' (' + when + ')' : 'Paid until ' + when);
+  $('cancel').hidden = ending;
 }
+setInterval(() => { if (planB && planB.active && !planB.free && planB.paidUntil) { if (planB.paidUntil <= Date.now()) location.reload(); else showPlan(planB); } }, 30000);   // counts down, and locks the page the minute access ends
 function applyLock(v) {
   locked = v; $('lockBanner').hidden = !v;
 }
@@ -294,4 +302,22 @@ $('nav').addEventListener('click', (e) => {
   else window.scrollTo({ top: 0, behavior: 'smooth' });
 });
 $('out').addEventListener('click', async () => { await fetch('/api/logout', { method: 'POST' }); location.href = '/'; });
+// ---- copy deterrents ----
+// A browser can always be photographed or scripted, so these do not make copying impossible. They stop casual select/copy/save/print,
+// and the watermark ties any screenshot of the data back to the account it came from.
+(function guard() {
+  const okTarget = (t) => t && t.closest && t.closest('input,textarea,[data-allow-copy]');
+  ['copy', 'cut', 'dragstart', 'selectstart', 'contextmenu'].forEach((ev) => document.addEventListener(ev, (e) => { if (!okTarget(e.target)) e.preventDefault(); }));
+  document.addEventListener('keydown', (e) => {
+    const k = (e.key || '').toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && ['s', 'p', 'u'].includes(k) && !okTarget(e.target)) e.preventDefault();
+    if (e.key === 'F12' || ((e.ctrlKey || e.metaKey) && e.shiftKey && ['i', 'j', 'c'].includes(k))) e.preventDefault();
+  });
+  fetch('/api/me').then((r) => r.json()).then((me) => {
+    const w = document.createElement('div'); w.className = 'wm'; w.setAttribute('aria-hidden', 'true');
+    const tag = (me.email || '') + ' · ' + new Date().toISOString().slice(0, 10);
+    w.style.backgroundImage = "url(\"data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="360" height="200"><text x="20" y="110" transform="rotate(-24 180 100)" font-family="sans-serif" font-size="13" fill="rgb(237,237,237)" fill-opacity="0.07">' + tag.replace(/[<>&"]/g, '') + '</text></svg>') + "\")";
+    document.body.appendChild(w);
+  }).catch(() => {});
+})();
 boot();
