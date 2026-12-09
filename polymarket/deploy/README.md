@@ -31,6 +31,8 @@ RAZORPAY_KEY_ID=rzp_test_xxx          # start with test keys, switch to rzp_live
 RAZORPAY_KEY_SECRET=xxx
 RAZORPAY_WEBHOOK_SECRET=xxx           # you choose it; paste the same value in the Razorpay dashboard
 FREE_EMAILS=you@example.com           # accounts that skip the paywall (comma-separated)
+SMTP_HOST=smtp.example.com SMTP_PORT=587 SMTP_USER=... SMTP_PASS=...   # password-reset email (587 = STARTTLS, 465 = TLS; SMTP_SECURE=1 for TLS on another port)
+MAIL_FROM="Polipredict <no-reply@yourdomain.com>"
 CONTACT_EMAIL=support@yourdomain.com  # shown on /contact, /terms, /privacy, /refund (Razorpay requires it)
 BUSINESS_NAME=Your registered name
 ```

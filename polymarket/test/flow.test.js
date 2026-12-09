@@ -12,6 +12,45 @@ globalThis.fetch = (u, o = {}) => {
 const http = require("http"), crypto = require("crypto"), { spawn } = require("child_process");
 const KEY = "rzp_test_mock", SECRET = "mock_secret", WH = "mock_webhook_secret", APP = 3291, MOCK = 3290;
 const mails = []; const calls = []; let mockPaid = false; let pp = { status: "APPROVAL_PENDING", paid: false, next: 0, custom: null, subBody: null, planBody: null };   // Razorpay reports a subscription as paid only after a weekly charge succeeded
+const net = require("net"), tls = require("tls");
+const SMTP_PORT = 3289;
+function serveSmtp(sock, o = {}) {
+  let inData = false, buf = "", cur = { rcpt: [], auth: "none" }, authed = false;
+  const w = (s) => sock.write(s + "\r\n");
+  if (!o.upgraded) w("220 mock ESMTP");
+  sock.on("data", (c) => {
+    buf += c.toString("utf8");
+    for (;;) {
+      if (inData) {
+        const end = buf.indexOf("\r\n.\r\n"); if (end < 0) return;
+        const raw = buf.slice(0, end).replace(/^\.\./gm, "."); buf = buf.slice(end + 5); inData = false;
+        const [head, ...bodyParts] = raw.split("\r\n\r\n"); const body = bodyParts.join("\r\n\r\n");
+        const sub = (head.match(/^Subject: (.*)$/m) || [])[1] || "";
+        const subject = /^=\?UTF-8\?B\?(.+)\?=$/.exec(sub) ? Buffer.from(/^=\?UTF-8\?B\?(.+)\?=$/.exec(sub)[1], "base64").toString() : sub;
+        mails.push({ auth: cur.auth, body: { to: cur.rcpt, from: cur.from, subject, headers: head, text: Buffer.from(body.replace(/\r\n/g, ""), "base64").toString("utf8") } });
+        w("250 queued"); cur = { rcpt: [], auth: cur.auth }; continue;
+      }
+      const i = buf.indexOf("\r\n"); if (i < 0) return;
+      const line = buf.slice(0, i); buf = buf.slice(i + 2);
+      if (/^EHLO/i.test(line)) { const secure = !o.starttls || o.upgraded; sock.write("250-mock\r\n" + (secure ? "250-AUTH PLAIN LOGIN\r\n" : "250-STARTTLS\r\n") + "250 8BITMIME\r\n"); }
+      else if (/^STARTTLS/i.test(line) && o.starttls && !o.upgraded) { w("220 ready"); sock.removeAllListeners("data"); serveSmtp(new tls.TLSSocket(sock, { isServer: true, key: o.key, cert: o.cert }), { ...o, upgraded: true }); return; }
+      else if (/^AUTH PLAIN/i.test(line)) { if (o.starttls && !o.upgraded) { w("530 must issue STARTTLS first"); continue; } const [, u, p] = Buffer.from(line.split(" ")[2], "base64").toString().split("\0"); if (u === "smtp_user" && p === "smtp_pass") { authed = true; cur.auth = u; w("235 ok"); } else w("535 bad credentials"); }
+      else if (/^MAIL FROM:/i.test(line)) { if (!authed) w("530 auth required"); else { cur.from = line.match(/<(.*)>/)[1]; w("250 ok"); } }
+      else if (/^RCPT TO:/i.test(line)) { cur.rcpt.push(line.match(/<(.*)>/)[1]); w("250 ok"); }
+      else if (/^DATA/i.test(line)) { inData = true; w("354 go"); }
+      else if (/^QUIT/i.test(line)) { w("221 bye"); sock.end(); }
+      else w("500 unknown");
+    }
+  });
+  sock.on("error", () => {});
+}
+const smtpMock = net.createServer((s) => serveSmtp(s)).listen(SMTP_PORT);
+const tlsx = require("tls"), cp = require("child_process"), osx = require("os"), fsm = require("fs"), pm = require("path");
+const certDir = fsm.mkdtempSync(pm.join(osx.tmpdir(), "smtpcert-"));
+cp.spawnSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", certDir + "/k.pem", "-out", certDir + "/c.pem", "-days", "2", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost"], { stdio: "ignore" });
+const TLSK = fsm.readFileSync(certDir + "/k.pem"), TLSC = fsm.readFileSync(certDir + "/c.pem");
+const stMock = net.createServer((s) => serveSmtp(s, { starttls: true, key: TLSK, cert: TLSC })).listen(3288);
+const tlsMock = tlsx.createServer({ key: TLSK, cert: TLSC }, (s) => serveSmtp(s)).listen(3287);
 const mock = http.createServer((req, res) => { let b = ""; req.on("data", c => b += c); req.on("end", () => {
   const auth = req.headers.authorization || "", ok = auth === "Basic " + Buffer.from(`${KEY}:${SECRET}`).toString("base64");
   let body = {}; try { body = b ? JSON.parse(b) : {}; } catch {}   // the PayPal token request is form-encoded, not JSON
@@ -31,7 +70,7 @@ const mock = http.createServer((req, res) => { let b = ""; req.on("data", c => b
   if (req.method === "GET" && /^\/v1\/subscriptions\/sub_mock/.test(req.url)) return res.end(JSON.stringify({ id: req.url.split("/").pop(), status: mockPaid ? "active" : "authenticated", paid_count: mockPaid ? 1 : 0, current_end: Math.floor(Date.now() / 1000) + 7 * 86400 }));
   res.statusCode = 404; res.end("{}");
 }); }).listen(MOCK);
-const env = { ...process.env, SWEEP_FIRST_MS: "3600000", PORT: APP, DATA_DIR: process.argv[2], RAZORPAY_KEY_ID: KEY, RAZORPAY_KEY_SECRET: SECRET, RAZORPAY_WEBHOOK_SECRET: WH, RAZORPAY_API: `http://127.0.0.1:${MOCK}`, BILLING_SYNC_WINDOW_MS: "100000000", BILLING_SYNC_THROTTLE_MS: "250", PAYPAL_CLIENT_ID: "pp_client", PAYPAL_CLIENT_SECRET: "pp_secret", PAYPAL_API: `http://127.0.0.1:${MOCK}`, FREE_EMAILS: "owner@example.test", RESEND_API_KEY: "re_mock", MAIL_FROM: "Polipredict <no-reply@example.test>", MAIL_API: `http://127.0.0.1:${MOCK}`, CONTACT_EMAIL: "help@example.test" };
+const env = { ...process.env, SWEEP_FIRST_MS: "3600000", PORT: APP, DATA_DIR: process.argv[2], RAZORPAY_KEY_ID: KEY, RAZORPAY_KEY_SECRET: SECRET, RAZORPAY_WEBHOOK_SECRET: WH, RAZORPAY_API: `http://127.0.0.1:${MOCK}`, BILLING_SYNC_WINDOW_MS: "100000000", BILLING_SYNC_THROTTLE_MS: "250", PAYPAL_CLIENT_ID: "pp_client", PAYPAL_CLIENT_SECRET: "pp_secret", PAYPAL_API: `http://127.0.0.1:${MOCK}`, FREE_EMAILS: "owner@example.test", SMTP_HOST: "127.0.0.1", SMTP_PORT: String(SMTP_PORT), SMTP_TLS: "off", SMTP_USER: "smtp_user", SMTP_PASS: "smtp_pass", MAIL_FROM: "Polipredict <no-reply@example.test>", CONTACT_EMAIL: "help@example.test" };
 const app = spawn("node", ["server.js"], { env, stdio: "inherit" });
 const base = `http://127.0.0.1:${APP}`; let jar = "";
 const H = { "Content-Type": "application/json", Origin: base };
@@ -182,6 +221,31 @@ let fsx2;
   const nr2 = await fetch(b4 + "/api/admin/billing"); t("admin report: signed-out gets 401", nr2.status === 401, nr2.status);
   app4.kill();
 
+  // ---------- SMTP client (talks to the mock server above) ----------
+  const mkMailer = (over) => { const keep = { ...process.env }; Object.assign(process.env, env, over); const m = require("../mailer")({ log: () => {} }); for (const k of Object.keys(over)) k in keep ? (process.env[k] = keep[k]) : delete process.env[k]; return m; };
+  let nm0 = mails.length;
+  await mkMailer({}).send({ to: "dest@example.test", subject: "Réinitialiser — 密码", text: "line one\n.starts with a dot\nünïcode ✓" });
+  const m0 = mails[mails.length - 1];
+  t("smtp: authenticated delivery with the right envelope", mails.length === nm0 + 1 && m0.auth === "smtp_user" && m0.body.to[0] === "dest@example.test" && m0.body.from === "no-reply@example.test", m0 && m0.body);
+  t("smtp: non-ASCII subject and body arrive intact", m0.body.subject === "Réinitialiser — 密码" && m0.body.text === "line one\n.starts with a dot\nünïcode ✓".replace(/\n/g, "\r\n").replace(/\r\n/g, "\n").replace(/\n/g, "\n") || m0.body.text.replace(/\r\n/g, "\n") === "line one\n.starts with a dot\nünïcode ✓", m0.body.text);
+  await mkMailer({}).send({ to: "dest@example.test", subject: "Hi\r\nBcc: attacker@evil.test", text: "x" });
+  const m1 = mails[mails.length - 1]; t("smtp: a line break in the subject cannot inject headers", !/^Bcc:/mi.test(m1.body.headers) && m1.body.to.length === 1, m1.body.headers);
+  nm0 = mails.length; let badLogin = null; try { await mkMailer({ SMTP_PASS: "wrong" }).send({ to: "dest@example.test", subject: "x", text: "y" }); } catch (e) { badLogin = e.message; }
+  t("smtp: wrong password fails (535) and nothing is delivered", /535|530/.test(badLogin || "") && mails.length === nm0, badLogin);
+  let clear = null; try { await mkMailer({ SMTP_TLS: "" }).send({ to: "dest@example.test", subject: "x", text: "y" }); } catch (e) { clear = e.message; }
+  t("smtp: refuses to send credentials without TLS (no STARTTLS offered)", /STARTTLS/.test(clear || ""), clear);
+  let down = null; try { await mkMailer({ SMTP_PORT: "1" }).send({ to: "dest@example.test", subject: "x", text: "y" }); } catch (e) { down = e.message; }
+  t("smtp: unreachable server gives an error, not a hang", !!down, down);
+
+  // ---------- SMTP over real TLS: STARTTLS (587-style) and direct TLS (465-style), certificate verified ----------
+  const tlsEnv = { SMTP_HOST: "localhost", SMTP_TLS: "", SMTP_CA: certDir + "/c.pem" };
+  nm0 = mails.length; let e1 = null; try { await mkMailer({ ...tlsEnv, SMTP_PORT: "3288" }).send({ to: "tls1@example.test", subject: "starttls", text: "over starttls" }); } catch (e) { e1 = e.message; }
+  t("smtp STARTTLS: upgrades, then logs in and delivers (credentials only sent after TLS)", !e1 && mails.length === nm0 + 1 && mails[mails.length - 1].auth === "smtp_user" && mails[mails.length - 1].body.text === "over starttls", e1);
+  nm0 = mails.length; let e2 = null; try { await mkMailer({ ...tlsEnv, SMTP_PORT: "3287", SMTP_SECURE: "1" }).send({ to: "tls2@example.test", subject: "implicit", text: "over tls" }); } catch (e) { e2 = e.message; }
+  t("smtp implicit TLS (port 465 style): connects over TLS and delivers", !e2 && mails.length === nm0 + 1 && mails[mails.length - 1].body.to[0] === "tls2@example.test", e2);
+  nm0 = mails.length; let e3 = null; try { await mkMailer({ ...tlsEnv, SMTP_CA: "", SMTP_PORT: "3288" }).send({ to: "x@example.test", subject: "x", text: "y" }); } catch (e) { e3 = e.message; }
+  t("smtp: an untrusted certificate is refused and nothing is sent", !!e3 && mails.length === nm0, e3);
+
   // ---------- password reset (own instance behind a "proxy" so each step has its own IP budget) ----------
   const D7 = process.argv[2] + "7"; fsx2 = require("fs"); fsx2.rmSync(D7, { recursive: true, force: true });
   const env7 = { ...env, PORT: 3297, DATA_DIR: D7, TRUST_PROXY: "1", SWEEP_FIRST_MS: "3600000", SITE_URL: "https://polipredict.example.test" };
@@ -200,7 +264,7 @@ let fsx2;
   const mail = mails[mails.length - 1];
   const link = mail && (mail.body.text.match(/https:\/\/polipredict\.example\.test\/reset\?token=([\w-]+)/) || []);
   const tok = link && link[1];
-  t("forgot: one email, to the right address, sent with the provider key, link on the configured site URL", mails.length === before + 1 && mail.body.to[0] === "forget@example.test" && mail.auth === "Bearer re_mock" && !!tok && tok.length >= 40, mail && mail.body);
+  t("forgot: one email, to the right address, sent over authenticated SMTP, link on the configured site URL", mails.length === before + 1 && mail.body.to[0] === "forget@example.test" && mail.auth === "smtp_user" && !!tok && tok.length >= 40, mail && mail.body);
   t("forgot: the raw token is never stored (only its hash)", !fsx2.readFileSync(D7 + "/users.json", "utf8").includes(tok));
   t("forgot: malformed email rejected (400)", (await P("/api/password/forgot", { email: "not-an-email" }))[0] === 400);
   let [rs1] = await P("/api/password/reset", { token: "x".repeat(43), password: NEW }); t("reset: wrong token rejected", rs1 === 400, rs1);
@@ -230,11 +294,11 @@ let fsx2;
   t("forgot/reset pages load, are noindex, and stay out of the sitemap", fp.status === 200 && rp.status === 200 && /noindex/.test(fp.headers.get("x-robots-tag")) && !/forgot|reset/.test(await (await fetch(b7 + "/sitemap.xml", { headers: { "X-Forwarded-For": "30.0.3.5" } })).text()));
   t("login page links to 'Forgot your password?'", /href="\/forgot"/.test(await (await fetch(b7 + "/login", { headers: { "X-Forwarded-For": "30.0.3.6" } })).text()));
   app7.kill();
-  // with no email provider configured the app must say so, not pretend
-  const env8 = { ...env, PORT: 3298, DATA_DIR: process.argv[2] + "8", SWEEP_FIRST_MS: "3600000" }; delete env8.RESEND_API_KEY; delete env8.MAIL_FROM;
+  // with no SMTP server configured the app must say so, not pretend
+  const env8 = { ...env, PORT: 3298, DATA_DIR: process.argv[2] + "8", SWEEP_FIRST_MS: "3600000" }; delete env8.SMTP_HOST; delete env8.MAIL_FROM;
   const app8 = spawn("node", ["server.js"], { env: env8, stdio: "ignore" }); await sleep(1500);
   const nm = await fetch("http://127.0.0.1:3298/api/password/forgot", { method: "POST", headers: { "Content-Type": "application/json", Origin: "http://127.0.0.1:3298", "User-Agent": UA }, body: JSON.stringify({ email: "a@example.test" }) });
-  t("no email provider configured: reset says so (503) instead of pretending", nm.status === 503, nm.status); app8.kill();
+  t("no SMTP server configured: reset says so (503) instead of pretending", nm.status === 503, nm.status); app8.kill();
   // backup script: syntax is valid and it refuses to report success for an archive without users.json
   t("backup script is valid shell", require("child_process").spawnSync("sh", ["-n", "deploy/backup.sh"]).status === 0);
 
@@ -301,5 +365,5 @@ let fsx2;
   let flood = 0; for (let i = 0; i < 640; i++) { const c = (await fetch(b6 + "/terms", { headers: X("5.4.3.2") })).status; if (c === 429) { flood = i; break; } }
   t("per-IP request budget (600/min) throttles a flood", flood > 0 && flood <= 610, flood);
   app6.kill();
-  console.log(fails ? `\n${fails} FAILED` : "\nALL PASSED"); app.kill(); mock.close(); process.exit(fails ? 1 : 0);
+  console.log(fails ? `\n${fails} FAILED` : "\nALL PASSED"); app.kill(); mock.close(); smtpMock.close(); stMock.close(); tlsMock.close(); fsm.rmSync(certDir, { recursive: true, force: true }); process.exit(fails ? 1 : 0);
 })().catch(e => { console.error(e); app.kill(); process.exit(1); });
