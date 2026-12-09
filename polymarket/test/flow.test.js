@@ -344,6 +344,24 @@ let fsx2;
   t("landing: valid JSON-LD (Organization, WebSite, WebApplication) with no invented ratings", ld && ["Organization", "WebSite", "WebApplication"].every((x) => ld["@graph"].some((n) => n["@type"] === x)) && !/aggregateRating|review/i.test(ldm[1]));
   t("legal pages each have a unique description and canonical", (await Promise.all(["/terms", "/privacy", "/refund", "/contact"].map(async (p) => { const h = await (await rq(p)).text(); return (h.match(/name="description"/g) || []).length === 1 && h.includes(`rel="canonical" href="https://polipredict.autobot360.com${p}"`); }))).every(Boolean));
   const ogp = await rq("/og.png"); t("share image is a 1200x630 PNG", ogp.status === 200 && ogp.headers.get("content-type") === "image/png" && (await ogp.arrayBuffer()).byteLength > 5000);
+  // ---- crawl hygiene: one URL per page, branded 404, icons, heading order, tap targets ----
+  const redir = async (path) => { const r = await fetch(base + path, { redirect: "manual", headers: { Cookie: jar } }); return [r.status, r.headers.get("location")]; };
+  t("trailing slash redirects to the canonical URL (308), keeping the query", JSON.stringify(await redir("/terms/")) === '[308,"/terms"]' && JSON.stringify(await redir("/contact/?a=1")) === '[308,"/contact?a=1"]');
+  t("/index.html redirects to /", JSON.stringify(await redir("/index.html")) === '[308,"/"]');
+  const nf = await rq("/no-such-page", { Accept: "text/html" }); const nfb = await nf.text();
+  t("unknown URL in a browser: branded 404 page, real 404 status, noindex, link home", nf.status === 404 && /Page not found/.test(nfb) && /href="\/"/.test(nfb) && /noindex/.test(nf.headers.get("x-robots-tag")), nf.status);
+  const nfp = await rq("/no-such-page", { Accept: "*/*" }); t("unknown URL for a non-browser stays plain text 404", nfp.status === 404 && /text\/plain/.test(nfp.headers.get("content-type")));
+  t("/404.html is not a real page (still 404)", (await rq("/404.html")).status === 404);
+  const mf = await rq("/manifest.webmanifest"); let mj = null; try { mj = await mf.json(); } catch {}
+  t("web manifest: valid JSON, right content type, name, theme colour, icons", mf.status === 200 && /manifest\+json/.test(mf.headers.get("content-type")) && mj && mj.name === "Polipredict" && mj.theme_color === "#141415" && mj.icons.length >= 2, mj);
+  const dims = async (path) => { const b = Buffer.from(await (await rq(path)).arrayBuffer()); return b.slice(1, 4).toString() === "PNG" ? [b.readUInt32BE(16), b.readUInt32BE(20)] : null; };
+  t("touch icon is 180x180 and the manifest icons are 192 and 512 square PNGs", JSON.stringify(await dims("/apple-touch-icon.png")) === "[180,180]" && JSON.stringify(await dims("/icon-192.png")) === "[192,192]" && JSON.stringify(await dims("/icon-512.png")) === "[512,512]");
+  t("landing links the touch icon and manifest; Googlebot can fetch both", /rel="apple-touch-icon"/.test(home) && /rel="manifest"/.test(home) && (await bot("/apple-touch-icon.png", SB)).status === 200 && (await bot("/manifest.webmanifest", SB)).status === 200);
+  const levels = [...home.matchAll(/<h([1-6])[ >]/g)].map((m) => Number(m[1]));
+  t("headings: one h1, no skipped levels, no h4-h6", levels.filter((l) => l === 1).length === 1 && levels.every((l, k) => k === 0 || l <= levels[k - 1] + 1) && levels.every((l) => l <= 3), levels.join(","));
+  const css = fsx.readFileSync("public/style.css", "utf8");
+  t("footer and nav text links have a 44px tap area", /\.legal-links a\{[^}]*min-height:44px/.test(css) && /\.nav-links \.login\{[^}]*min-height:44px/.test(css));
+  t("sitemap still lists only the 5 public pages (no 404 or private page)", (sm.match(/<loc>/g) || []).length === 5);
   t("/healthz works without a browser UA (container health check)", (await fetch(base + "/healthz", { headers: { "User-Agent": "Wget" } })).status === 200);
   for (const p of ["/server.js", "/billing.js", "/data/users.json", "/.env", "/deploy/billing.env", "/../server.js", "/%2e%2e/server.js", "/public/../server.js", "/package.json", "/model/model.json", "/style.css.map"])
     t("not downloadable: " + p, [404, 403].includes((await rq(p)).status), (await rq(p)).status);

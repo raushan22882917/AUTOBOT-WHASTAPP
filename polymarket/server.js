@@ -99,8 +99,8 @@ setInterval(() => { const now = Date.now(); for (const [k, v] of failed) if (v.u
 //   * every account has a request budget and a limit on how many different networks it may be used from (shared / resold logins)
 const BOT_UA = /(curl|wget|python|scrapy|httpx|aiohttp|urllib|libwww|go-http|okhttp|java\/|apache-http|node-fetch|undici|axios|got\/|ruby|php|perl|guzzle|postman|insomnia|httpie|headless|phantomjs|selenium|puppeteer|playwright|crawl|spider|scrape|bot\b|gptbot|claudebot|ccbot|perplexity|bytespider|amazonbot|petalbot|semrush|ahrefs|mj12|dotbot|slurp|facebookexternalhit)/i;
 const SEARCH_OK = /(googlebot|bingbot|duckduckbot|applebot(?!-extended))/i;   // real search engines: public pages + the files they need to render them
-const PUBLIC_PATHS = new Set(["/", "/terms", "/privacy", "/refund", "/contact", "/sitemap.xml", "/favicon.svg", "/favicon.ico", "/og.png"]);
-const publicForSearch = (p) => PUBLIC_PATHS.has(p) || /^\/[\w.-]+\.(css|js|svg|png)$/.test(p);   // never /api/ or /dashboard
+const PUBLIC_PATHS = new Set(["/", "/terms", "/privacy", "/refund", "/contact", "/sitemap.xml", "/favicon.svg", "/favicon.ico", "/og.png", "/apple-touch-icon.png", "/manifest.webmanifest"]);
+const publicForSearch = (p) => PUBLIC_PATHS.has(p) || /^\/[\w.-]+\.(css|js|svg|png|webmanifest)$/.test(p);   // never /api/ or /dashboard
 const looksAutomated = (ua, p) => {
   if (SEARCH_OK.test(ua)) return !publicForSearch(p);
   return !/^Mozilla\//.test(ua) || BOT_UA.test(ua);
@@ -330,7 +330,7 @@ async function applyLivePrices(list) {
 }
 
 // ---------- static files (served from memory, re-read when the file changes) ----------
-const MIME = { ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon" };
+const MIME = { ".webmanifest": "application/manifest+json", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon" };
 const PAGES = { "/": "index.html", "/login": "login.html", "/signup": "signup.html", "/dashboard": "dashboard.html",
   "/forgot": "forgot.html", "/reset": "reset.html", "/terms": "terms.html", "/privacy": "privacy.html", "/refund": "refund.html", "/contact": "contact.html" };
 const assets = new Map();
@@ -520,6 +520,9 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method !== "GET" && req.method !== "HEAD") return send(req, res, 405, "text/plain", "Method not allowed", { Allow: "GET, HEAD" });
+    if (p === "/index.html" || (p.length > 1 && p.endsWith("/") && PAGES[p.replace(/\/+$/, "")])) {      // one URL per page: /terms/ and /index.html redirect to the canonical address
+      res.writeHead(308, { Location: (p === "/index.html" ? "/" : p.replace(/\/+$/, "")) + url.search }); return res.end();
+    }
     if (PAGES[p]) {
       const user = currentUser(req);
       if (p === "/dashboard" && !user) { res.writeHead(302, { Location: "/login" }); return res.end(); }
@@ -532,6 +535,10 @@ const server = http.createServer(async (req, res) => {
       if (serveAsset(req, res, file, MIME[ext])) return;
     }
     if (limited("nf:" + ip, 20, 60_000)) strike(ip);               // path scanners (/.env, /wp-login ...)
+    if (/text\/html/.test(req.headers.accept || "")) {                // browsers get a branded page; the status stays 404 and it is never indexed
+      const a = asset(path.join(PUBLIC_DIR, "404.html"));
+      if (a) { res.setHeader("X-Robots-Tag", "noindex"); return send(req, res, 404, "text/html; charset=utf-8", a.body, { "Cache-Control": "no-store" }); }
+    }
     send(req, res, 404, "text/plain", "Not found");
   } catch (e) {
     if (e.code === 503) return json(req, res, 503, { error: e.message && e.message !== "busy" ? e.message : "Server busy, try again." });

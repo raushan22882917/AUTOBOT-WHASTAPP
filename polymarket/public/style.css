@@ -48,7 +48,7 @@ h1{font-size:clamp(36px,6vw,64px);line-height:1.06;letter-spacing:-.03em;margin:
 .nav-i.on{background:var(--panel2);color:var(--text);font-weight:500;box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}.nav-i.on svg{color:var(--text)}
 .main{padding:20px 24px 0}
 .m-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:16px}
-.m-head h3{font-size:16px;font-weight:500}.m-head p{font-size:12px;color:var(--muted)}
+.m-head .m-title{font-size:16px;font-weight:500}.m-head p{font-size:12px;color:var(--muted)}
 .m-live{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);white-space:nowrap}
 .dot{width:6px;height:6px;border-radius:50%;background:var(--up);display:inline-block}
 .m-grid{display:grid;grid-template-columns:1.55fr 1fr;gap:12px}
@@ -57,8 +57,8 @@ h1{font-size:clamp(36px,6vw,64px);line-height:1.06;letter-spacing:-.03em;margin:
 .k2{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column-reverse;gap:4px}
 .k2 small{display:block;font-size:12px;color:var(--muted)}.k2 b{font-size:24px;font-weight:500;line-height:32px;font-variant-numeric:tabular-nums}
 .box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
-.box h4{font-size:14px;font-weight:500;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center}
-.box h4 span{font-size:12px;color:var(--muted);font-weight:400}
+.box .bt{font-size:14px;font-weight:500;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center}
+.box .bt span{font-size:12px;color:var(--muted);font-weight:400}
 .row{display:flex;align-items:center;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
 .row:first-of-type{border-top:none}
 .row .q{flex:1;font-size:13px;line-height:20px}
@@ -297,3 +297,9 @@ body.dx img{-webkit-user-drag:none;user-drag:none;pointer-events:none}
 
 .ok{margin:0 0 16px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);color:var(--text);font-size:13px}
 .ok[hidden]{display:none}
+
+/* tap targets: at least 44px tall for text links in the nav and footer (the visible text stays the same size) */
+.nav-links .login{display:inline-flex;align-items:center;min-height:44px;padding:0 4px}
+.legal-links a{display:inline-flex;align-items:center;min-height:44px;padding:0 2px}
+.nav .logo{min-height:44px}
+.alt a,.fine a{display:inline-block;padding:10px 2px}
