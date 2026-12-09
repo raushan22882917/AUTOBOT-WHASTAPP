@@ -3,3 +3,5 @@ data/
 ml/.venv/
 ml/data/
 __pycache__/
+deploy/billing.env
+*.env

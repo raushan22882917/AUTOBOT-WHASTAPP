@@ -1,106 +1,222 @@
-// Zero-dependency server: static pages + auth (signup/login) + Polymarket proxy.
-// Run: node server.js   (Node 18+)
+// Zero-dependency server: static pages + auth (signup/login) + Polymarket proxy + predictions.
+// Run: node server.js   (Node 18+).   Production config via environment variables — see deploy/README.md
+//   PORT=3000  HOST=127.0.0.1  DATA_DIR=./data  TRUST_PROXY=1 (behind Caddy/nginx)  COOKIE_SECURE=1 (force)  MAX_USERS=5000
+//   Billing (see billing.js): RAZORPAY_KEY_ID  RAZORPAY_KEY_SECRET  RAZORPAY_WEBHOOK_SECRET  FREE_EMAILS=a@x.com,b@y.com
+//                             PRICE_FIRST_PAISE=10000  PRICE_WEEK_PAISE=29900  CONTACT_EMAIL  BUSINESS_NAME   (no keys → app stays free)
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
+const zlib = require("zlib");
 const crypto = require("crypto");
 const predictor = require("./predictor");
 const tracker = require("./tracker");
+const createBilling = require("./billing");
 
 const PORT = Number(process.env.PORT) || 3000;
+const HOST = process.env.HOST || "127.0.0.1";                 // loopback by default; a reverse proxy faces the internet
+const TRUST_PROXY = process.env.TRUST_PROXY === "1";
+const FORCE_SECURE = process.env.COOKIE_SECURE === "1";
+const MAX_USERS = Number(process.env.MAX_USERS) || 5000;
 const PUBLIC_DIR = path.join(__dirname, "public");
-const DATA_DIR = path.join(__dirname, "data");
+const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, "data"));
 const USERS_FILE = path.join(DATA_DIR, "users.json");
 const SECRET_FILE = path.join(DATA_DIR, "secret.key");
-// Polymarket's Gamma API is public: read-only market data needs NO API key.
-const GAMMA = "https://gamma-api.polymarket.com";
+const GAMMA = "https://gamma-api.polymarket.com";             // public: read-only market data needs NO API key
 const SESSION_TTL = 7 * 24 * 3600 * 1000;
+const WINDOWS = [5, 15, 30, 60];                              // allowed expiry windows (also bounds cache size)
 
-fs.mkdirSync(DATA_DIR, { recursive: true });
-if (!fs.existsSync(USERS_FILE)) fs.writeFileSync(USERS_FILE, "[]");
-if (!fs.existsSync(SECRET_FILE)) fs.writeFileSync(SECRET_FILE, crypto.randomBytes(32).toString("hex"), { mode: 0o600 });
-const SECRET = fs.readFileSync(SECRET_FILE, "utf8").trim();
+fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+if (!fs.existsSync(USERS_FILE)) fs.writeFileSync(USERS_FILE, "[]", { mode: 0o600 });
+let SECRET = process.env.SESSION_SECRET;
+if (!SECRET) {
+  if (!fs.existsSync(SECRET_FILE)) fs.writeFileSync(SECRET_FILE, crypto.randomBytes(32).toString("hex"), { mode: 0o600 });
+  SECRET = fs.readFileSync(SECRET_FILE, "utf8").trim();
+}
+const log = (...a) => console.log(new Date().toISOString(), ...a);
 
 // ---------- users ----------
 const readUsers = () => JSON.parse(fs.readFileSync(USERS_FILE, "utf8"));
 const writeUsers = (u) => {
   const tmp = USERS_FILE + ".tmp";
-  fs.writeFileSync(tmp, JSON.stringify(u, null, 2));
+  fs.writeFileSync(tmp, JSON.stringify(u, null, 2), { mode: 0o600 });
   fs.renameSync(tmp, USERS_FILE);
 };
-const hashPassword = (pw, salt = crypto.randomBytes(16).toString("hex")) =>
-  ({ salt, hash: crypto.scryptSync(pw, salt, 64).toString("hex") });
-const verifyPassword = (pw, user) => {
-  const a = Buffer.from(hashPassword(pw, user.salt).hash, "hex");
-  const b = Buffer.from(user.hash, "hex");
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
-};
+const billing = createBilling({ DATA_DIR, readUsers, writeUsers, log });
+// scrypt runs off the event loop; the number of concurrent hashes is capped so logins can't exhaust CPU/RAM.
+let hashing = 0;
+const scrypt = (pw, salt) =>
+  new Promise((resolve, reject) => {
+    if (hashing >= 4) return reject(Object.assign(new Error("busy"), { code: 503 }));
+    hashing++;
+    crypto.scrypt(pw, salt, 64, (e, k) => { hashing--; e ? reject(e) : resolve(k); });
+  });
+const DUMMY = { salt: "0".repeat(32), hash: "0".repeat(128) };   // equalises timing for unknown emails
+async function verifyPassword(pw, user) {
+  const u = user || DUMMY;
+  const a = await scrypt(pw, u.salt), b = Buffer.from(u.hash, "hex");
+  return !!user && a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+const COMMON = new Set(["password", "12345678", "123456789", "1234567890", "qwertyuiop", "password1", "iloveyou1", "11111111", "00000000", "abcd1234", "qwerty123", "password123", "admin1234", "letmein123"]);
 
-// ---------- stateless signed session cookie ----------
+// ---------- request info, rate limits ----------
+// TRUST_PROXY=1 means "a reverse proxy (Caddy) is the ONLY way to reach this process" — true in Docker with no published port,
+// or when bound to 127.0.0.1. Never set it if the port is reachable from the internet, or X-Forwarded-* could be forged.
+const clientIp = (req) => {
+  if (TRUST_PROXY) {
+    const xff = (req.headers["x-forwarded-for"] || "").split(",").map((x) => x.trim()).filter(Boolean);
+    if (xff.length) return xff[xff.length - 1];                   // the entry appended by OUR proxy
+  }
+  return req.socket.remoteAddress || "";
+};
+const isHttps = (req) => FORCE_SECURE || (TRUST_PROXY && req.headers["x-forwarded-proto"] === "https") || !!req.socket.encrypted;
+const buckets = new Map();
+function limited(key, max, windowMs) {
+  const now = Date.now();
+  const arr = (buckets.get(key) || []).filter((t) => now - t < windowMs);
+  arr.push(now); buckets.set(key, arr);
+  return arr.length > max;
+}
+setInterval(() => { const now = Date.now(); for (const [k, v] of buckets) if (!v.length || now - v[v.length - 1] > 3600_000) buckets.delete(k); }, 60_000).unref();
+// Lockouts: 8 bad passwords from one IP for one email, or 40 across all IPs. (Keyed on IP too so a stranger can't lock YOU out.)
+const failed = new Map();
+const bump = (k) => { const f = failed.get(k); const live = f && f.until > Date.now(); const n = live ? f.n + 1 : 1; failed.set(k, { n, until: Date.now() + 15 * 60_000 }); };
+const over = (k, max) => { const f = failed.get(k); return !!f && f.until > Date.now() && f.n >= max; };
+const lockedOut = (email, ip) => over(`${email}|${ip}`, 8) || over(email, 40);
+const noteFail = (email, ip) => { bump(`${email}|${ip}`); bump(email); };
+setInterval(() => { const now = Date.now(); for (const [k, v] of failed) if (v.until < now) failed.delete(k); }, 60_000).unref();
+
+// ---------- signed session cookie (HMAC, expiry, per-user session version for revocation) ----------
 const sign = (s) => crypto.createHmac("sha256", SECRET).update(s).digest("base64url");
-const makeToken = (id) => {
-  const body = `${id}.${Date.now() + SESSION_TTL}`;
-  return `${body}.${sign(body)}`;
-};
-const readToken = (token) => {
-  const parts = (token || "").split(".");
-  if (parts.length !== 3) return null;
-  const body = `${parts[0]}.${parts[1]}`;
-  const good = Buffer.from(sign(body)), got = Buffer.from(parts[2]);
-  if (good.length !== got.length || !crypto.timingSafeEqual(good, got)) return null;
-  if (Number(parts[1]) < Date.now()) return null;
-  return parts[0];
-};
+const makeToken = (u) => { const body = `${u.id}.${Date.now() + SESSION_TTL}.${u.sv || 0}`; return `${body}.${sign(body)}`; };
+function readToken(token) {
+  const p = (token || "").split(".");
+  if (p.length !== 4) return null;
+  const body = p.slice(0, 3).join(".");
+  const good = Buffer.from(sign(body)), got = Buffer.from(p[3]);
+  if (good.length !== got.length || !crypto.timingSafeEqual(good, got) || Number(p[1]) < Date.now()) return null;
+  return { id: p[0], sv: Number(p[2]) };
+}
 const cookies = (req) =>
   Object.fromEntries((req.headers.cookie || "").split(";").map((c) => c.trim().split("=")).filter((p) => p[0]).map(([k, ...v]) => [k, v.join("=")]));
-const currentUser = (req) => {
-  const id = readToken(cookies(req).sid);
-  return id ? readUsers().find((u) => u.id === id) || null : null;
-};
-const setSession = (res, id) =>
-  res.setHeader("Set-Cookie", `sid=${makeToken(id)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_TTL / 1000}`);
+const cookieName = (secure) => (secure ? "__Host-sid" : "sid");   // __Host- prefix: browser refuses it unless Secure + Path=/ + no Domain
+function currentUser(req) {
+  const t = readToken(cookies(req)[cookieName(isHttps(req))]);
+  if (!t) return null;
+  const u = readUsers().find((x) => x.id === t.id);
+  return u && (u.sv || 0) === t.sv ? u : null;
+}
+const setSession = (req, res, user) =>
+  res.setHeader("Set-Cookie", `${cookieName(isHttps(req))}=${makeToken(user)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_TTL / 1000}${isHttps(req) ? "; Secure" : ""}`);
+const clearSession = (req, res) =>
+  res.setHeader("Set-Cookie", `${cookieName(isHttps(req))}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${isHttps(req) ? "; Secure" : ""}`);
 
-// ---------- helpers ----------
-const json = (res, code, obj) => {
-  res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-  res.end(JSON.stringify(obj));
-};
-const readBody = (req) =>
-  new Promise((resolve, reject) => {
+// ---------- response helpers ----------
+// Razorpay Checkout (hosted payment form) needs its script, iframe and API origins — nothing else is opened up.
+const RZP = "https://checkout.razorpay.com https://api.razorpay.com";
+const CSP = `default-src 'none'; script-src 'self' https://checkout.razorpay.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; ` +
+  `connect-src 'self' ${RZP} https://lumberjack.razorpay.com; frame-src ${RZP}; ` +
+  "base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'";
+function securityHeaders(req, res) {
+  res.setHeader("Content-Security-Policy", CSP);
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(self \"https://api.razorpay.com\" \"https://checkout.razorpay.com\")");
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
+  res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+  if (isHttps(req)) res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+}
+function send(req, res, code, type, body, extra = {}) {
+  const headers = { "Content-Type": type, Vary: "Accept-Encoding", ...extra };
+  const buf = Buffer.isBuffer(body) ? body : Buffer.from(body);
+  if (buf.length > 1024 && /gzip/.test(req.headers["accept-encoding"] || "")) {
+    return zlib.gzip(buf, { level: 5 }, (e, z) => {
+      if (e) { res.writeHead(code, headers); return res.end(buf); }
+      res.writeHead(code, { ...headers, "Content-Encoding": "gzip" }); res.end(z);
+    });
+  }
+  res.writeHead(code, headers); res.end(buf);
+}
+const json = (req, res, code, obj) => send(req, res, code, "application/json", JSON.stringify(obj), { "Cache-Control": "no-store" });
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    if (!/^application\/json/i.test(req.headers["content-type"] || "")) return reject(Object.assign(new Error("Content-Type must be application/json"), { code: 415 }));
     let d = "";
-    req.on("data", (c) => { d += c; if (d.length > 10_000) { reject(new Error("too large")); req.destroy(); } });
-    req.on("end", () => { try { resolve(JSON.parse(d || "{}")); } catch { reject(new Error("bad json")); } });
+    let over = false;
+    req.on("data", (c) => { if (over) return; d += c; if (d.length > 4096) { over = true; d = ""; reject(Object.assign(new Error("Request too large"), { code: 413 })); } });   // keep draining, discard
+    req.on("end", () => { try { const o = JSON.parse(d || "{}"); resolve(o && typeof o === "object" ? o : {}); } catch { reject(Object.assign(new Error("Invalid JSON"), { code: 400 })); } });
+    req.on("error", reject);
   });
-
-// naive per-IP throttle for auth endpoints
-const hits = new Map();
-const throttled = (req) => {
-  const ip = req.socket.remoteAddress, now = Date.now();
-  const arr = (hits.get(ip) || []).filter((t) => now - t < 60_000);
-  arr.push(now); hits.set(ip, arr);
-  return arr.length > 15;
-};
+}
+function readRaw(req, max) {
+  return new Promise((resolve, reject) => {
+    const chunks = []; let n = 0, over = false;
+    req.on("data", (c) => { if (over) return; n += c.length; if (n > max) { over = true; chunks.length = 0; reject(Object.assign(new Error("Request too large"), { code: 413 })); } else chunks.push(c); });
+    req.on("end", () => { if (!over) resolve(Buffer.concat(chunks)); });
+    req.on("error", reject);
+  });
+}
+// CSRF defence for state-changing requests: browser-sent Origin must match this host (plus SameSite cookies + JSON-only bodies).
+function sameOrigin(req) {
+  const o = req.headers.origin;
+  if (!o) return false;
+  try { return new URL(o).host === req.headers.host; } catch { return false; }
+}
 
 // ---------- Polymarket: markets expiring within N minutes ----------
 const num = (v) => (v === undefined || v === null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
-let cache = { key: "", at: 0, data: null };
-async function expiring(minutes) {
-  const key = String(minutes);
-  if (cache.key === key && Date.now() - cache.at < 4000) return cache.data;
+const safeUrl = (u) => (typeof u === "string" && /^https:\/\//.test(u) && u.length < 500 ? u : null);
+const memo = new Map();       // key -> {at, p}: caches the *promise*, so concurrent users share one upstream fetch
+function cached(key, ttl, fn) {
+  const hit = memo.get(key);
+  if (hit && Date.now() - hit.at < ttl) return hit.p;
+  const p = fn();
+  memo.set(key, { at: Date.now(), p });
+  p.catch(() => memo.delete(key));
+  return p;
+}
+// The network path to Polymarket can drop connections now and then (seen: ~75% resets for a while). Retry quickly, and if it is
+// still down, serve the last good answer for up to 2 minutes — its real fetch time is in `fetchedAt`, so the UI shows its true age.
+async function getJson(u, tries = 4) {
+  let last;
+  for (let i = 0; i < tries; i++) {
+    try {
+      const r = await fetch(u, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(7000) });
+      if (!r.ok) throw new Error(`Polymarket API ${r.status}`);
+      return await r.json();
+    } catch (e) { last = e; await new Promise((ok) => setTimeout(ok, 250 * (i + 1))); }
+  }
+  throw last;
+}
+const lastGood = new Map();
+const expiring = (minutes) => cached("exp" + minutes, 4000, async () => {
+  try { const d = await fetchExpiring(minutes); lastGood.set(minutes, d); return d; }
+  catch (e) {
+    const g = lastGood.get(minutes);
+    if (g && Date.now() - new Date(g.fetchedAt) < 120_000) {
+      const now = Date.now();
+      return { ...g, stale: true, markets: g.markets.filter((m) => new Date(m.endDate) > now) };
+    }
+    throw e;
+  }
+});
+// One prediction pass per window per 2.5s, shared by every user — upstream + CPU cost doesn't grow with user count.
+const expiringWithPredictions = (minutes) => cached("pred" + minutes, 2500, async () => {
+  const d = await expiring(minutes);
+  const markets = await Promise.all(d.markets.map(async ({ tokenUp, ...m }) => ({ ...m, prediction: await predictor.predict(m) })));
+  return { ...d, markets };
+});
+
+async function fetchExpiring(minutes) {
   const now = new Date();
   const max = new Date(now.getTime() + minutes * 60_000);
   const iso = (d) => d.toISOString().replace(/\.\d+Z$/, "Z");
   const markets = [];
   let cursor = "";
   for (let page = 0; page < 5; page++) {
-    const qs = new URLSearchParams({
-      closed: "false", limit: "500", order: "endDate", ascending: "true",
-      end_date_min: iso(now), end_date_max: iso(max),
-    });
+    const qs = new URLSearchParams({ closed: "false", limit: "500", order: "endDate", ascending: "true", end_date_min: iso(now), end_date_max: iso(max) });
     if (cursor) qs.set("after_cursor", cursor);
-    const r = await fetch(`${GAMMA}/markets/keyset?${qs}`, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(10_000) });
-    if (!r.ok) throw new Error(`Polymarket API ${r.status}`);
-    const j = await r.json();
+    const j = await getJson(`${GAMMA}/markets/keyset?${qs}`);
     markets.push(...(j.markets || []));
     cursor = j.next_cursor;
     if (!cursor || !(j.markets || []).length) break;
@@ -110,40 +226,33 @@ async function expiring(minutes) {
     .map((m) => {
       let outcomes = [], prices = [];
       try { outcomes = JSON.parse(m.outcomes || "[]"); prices = JSON.parse(m.outcomePrices || "[]").map(Number); } catch {}
-      // Same rule as polymarket.com: show the order-book midpoint, but if the spread is
-      // wider than 10¢ fall back to the last-trade price (outcomePrices).
+      // Same rule as polymarket.com: order-book midpoint, but last-trade price if the spread is wider than 10¢.
       const bid = num(m.bestBid), ask = num(m.bestAsk);
       let priceSource = "last trade";
       if (bid !== null && ask !== null && ask >= bid && ask - bid <= 0.1 && prices.length >= 2) {
-        const mid = (bid + ask) / 2;
-        prices = [mid, 1 - mid];
-        priceSource = "midpoint";
+        const mid = (bid + ask) / 2; prices = [mid, 1 - mid]; priceSource = "midpoint";
       }
       const ev = (m.events || [])[0];
       return {
-        id: m.id,
+        id: String(m.id),
         tokenUp: (() => { try { return JSON.parse(m.clobTokenIds)[0]; } catch { return null; } })(),
-        question: m.question,
-        slug: m.slug,
-        url: `https://polymarket.com/event/${ev?.slug || m.slug}`,
-        image: m.icon || m.image || null,
+        question: String(m.question || "").slice(0, 300),
+        slug: String(m.slug || "").slice(0, 200),
+        url: `https://polymarket.com/event/${encodeURIComponent(ev?.slug || m.slug || "")}`,
+        image: safeUrl(m.icon || m.image),
         endDate: m.endDate,
-        outcomes, prices, priceSource,
-        // null = Polymarket reports no value (e.g. no trades yet); never invent a number
-        volume: num(m.volumeNum ?? m.volume),
+        outcomes: outcomes.map((o) => String(o).slice(0, 40)), prices, priceSource,
+        volume: num(m.volumeNum ?? m.volume),       // null = Polymarket reports none (no trades yet); never invent a number
         liquidity: num(m.liquidityNum ?? m.liquidity),
-        bestBid: m.bestBid ?? null,
-        bestAsk: m.bestAsk ?? null,
+        bestBid: num(m.bestBid), bestAsk: num(m.bestAsk),
         acceptingOrders: m.acceptingOrders !== false,
       };
     });
   await applyLivePrices(out);
-  cache = { key, at: Date.now(), data: { fetchedAt: now.toISOString(), windowMinutes: minutes, markets: out } };
-  return cache.data;
+  return { fetchedAt: now.toISOString(), windowMinutes: minutes, markets: out };
 }
 
-// Gamma's bid/ask/price fields can lag the live order book. Overwrite them with the CLOB's live data:
-// midpoint of the book (like polymarket.com), or last trade price when the spread is wider than 10c.
+// Gamma's bid/ask can lag the live order book. Overwrite with CLOB data: midpoint, or last trade if spread > 10¢.
 async function applyLivePrices(list) {
   const tokens = list.map((m) => m.tokenUp).filter(Boolean);
   if (!tokens.length) return;
@@ -170,87 +279,178 @@ async function applyLivePrices(list) {
   } catch { /* keep the Gamma-derived values */ }
 }
 
-// ---------- routes ----------
-const MIME = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon" };
-const PAGES = { "/": "index.html", "/login": "login.html", "/signup": "signup.html", "/dashboard": "dashboard.html" };
-
-const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, "http://localhost");
-  const p = url.pathname;
+// ---------- static files (served from memory, re-read when the file changes) ----------
+const MIME = { ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon" };
+const PAGES = { "/": "index.html", "/login": "login.html", "/signup": "signup.html", "/dashboard": "dashboard.html",
+  "/terms": "terms.html", "/privacy": "privacy.html", "/refund": "refund.html", "/contact": "contact.html" };
+const assets = new Map();
+function asset(file) {
   try {
-    if (p === "/api/signup" && req.method === "POST") {
-      if (throttled(req)) return json(res, 429, { error: "Too many attempts. Try again in a minute." });
-      const { name, email, password } = await readBody(req);
-      const em = String(email || "").trim().toLowerCase();
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) return json(res, 400, { error: "Enter a valid email." });
-      if (String(password || "").length < 8) return json(res, 400, { error: "Password must be at least 8 characters." });
-      const users = readUsers();
-      if (users.some((u) => u.email === em)) return json(res, 409, { error: "An account with this email already exists." });
-      const user = { id: crypto.randomUUID(), name: String(name || "").trim().slice(0, 60) || em.split("@")[0], email: em, ...hashPassword(String(password)), createdAt: new Date().toISOString() };
-      users.push(user); writeUsers(users);
-      setSession(res, user.id);
-      return json(res, 201, { ok: true });
-    }
-    if (p === "/api/login" && req.method === "POST") {
-      if (throttled(req)) return json(res, 429, { error: "Too many attempts. Try again in a minute." });
-      const { email, password } = await readBody(req);
-      const user = readUsers().find((u) => u.email === String(email || "").trim().toLowerCase());
-      if (!user || !verifyPassword(String(password || ""), user)) return json(res, 401, { error: "Incorrect email or password." });
-      setSession(res, user.id);
-      return json(res, 200, { ok: true });
-    }
-    if (p === "/api/logout" && req.method === "POST") {
-      res.setHeader("Set-Cookie", "sid=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0");
-      return json(res, 200, { ok: true });
-    }
-    if (p === "/api/me") {
-      const u = currentUser(req);
-      return u ? json(res, 200, { name: u.name, email: u.email }) : json(res, 401, { error: "Not signed in" });
-    }
-    if (p === "/api/preview") {
-      // public: the 3 soonest-expiring real markets, for the landing page
-      try {
-        const d = await expiring(5);
-        return json(res, 200, { markets: d.markets.slice(0, 3).map(({ question, endDate, outcomes, prices }) => ({ question, endDate, outcomes, prices })) });
-      } catch { return json(res, 200, { markets: [] }); }
-    }
-    if (p === "/api/expiring") {
-      if (!currentUser(req)) return json(res, 401, { error: "Not signed in" });
-      const minutes = Math.min(Math.max(Number(url.searchParams.get("minutes")) || 5, 1), 120);
-      try {
-        const d = await expiring(minutes);
-        const markets = await Promise.all(d.markets.map(async (m) => ({ ...m, prediction: await predictor.predict(m) })));
-        return json(res, 200, { ...d, markets });
-      }
-      catch (e) { return json(res, 502, { error: "Could not reach Polymarket: " + e.message }); }
-    }
-    if (p === "/api/scorecard") {
-      if (!currentUser(req)) return json(res, 401, { error: "Not signed in" });
-      return json(res, 200, { backtest: predictor.report(), live: tracker.scorecard() });
-    }
-    if (p.startsWith("/api/")) return json(res, 404, { error: "Not found" });
+    const st = fs.statSync(file);
+    const hit = assets.get(file);
+    if (hit && hit.mtime === st.mtimeMs) return hit;
+    const body = fs.readFileSync(file);
+    const a = { mtime: st.mtimeMs, body, etag: `"${crypto.createHash("sha1").update(body).digest("hex").slice(0, 16)}"` };
+    assets.set(file, a); return a;
+  } catch { return null; }
+}
+function serveAsset(req, res, file, type) {
+  const a = asset(file);
+  if (!a) return false;
+  if (req.headers["if-none-match"] === a.etag) { res.writeHead(304, { ETag: a.etag }); res.end(); return true; }
+  send(req, res, 200, type, a.body, { ETag: a.etag, "Cache-Control": "no-cache" });
+  return true;
+}
 
-    // pages
+// ---------- routes ----------
+const server = http.createServer(async (req, res) => {
+  const t0 = Date.now();
+  res.on("finish", () => { const pth = (req.url || "").split("?")[0]; if (res.statusCode >= 400 || req.method === "POST") log(clientIp(req), req.method, pth, res.statusCode, Date.now() - t0 + "ms"); });
+  securityHeaders(req, res);
+  try {
+    const url = new URL(req.url, "http://localhost");
+    const p = url.pathname;
+    const ip = clientIp(req);
+
+    if (p.startsWith("/api/")) {
+      // Razorpay → us. Server-to-server (no browser Origin), so it is authenticated by its HMAC signature instead of CSRF checks.
+      if (p === "/api/razorpay/webhook" && req.method === "POST") {
+        if (limited("hook:" + ip, 300, 60_000)) return json(req, res, 429, { error: "Too many requests" });
+        const raw = await readRaw(req, 64 * 1024);
+        const r = billing.handleWebhook(raw, req.headers["x-razorpay-signature"], req.headers["x-razorpay-event-id"]);
+        return json(req, res, 200, { ok: true, result: r });
+      }
+      if (req.method === "POST" && !sameOrigin(req)) return json(req, res, 403, { error: "Forbidden" });
+
+      if (p === "/api/signup" && req.method === "POST") {
+        if (limited("signup:" + ip, 6, 3600_000) || limited("auth:" + ip, 20, 60_000)) return json(req, res, 429, { error: "Too many attempts. Try again later." });
+        const { name, email, password } = await readBody(req);
+        const em = String(email || "").trim().toLowerCase();
+        const pw = String(password || "");
+        if (em.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) return json(req, res, 400, { error: "Enter a valid email." });
+        if (pw.length < 8 || pw.length > 128) return json(req, res, 400, { error: "Password must be 8–128 characters." });
+        if (new Set(pw).size < 4 || COMMON.has(pw.toLowerCase()) || pw.toLowerCase() === em) return json(req, res, 400, { error: "That password is too easy to guess. Choose another." });
+        const salt = crypto.randomBytes(16).toString("hex");
+        const hash = (await scrypt(pw, salt)).toString("hex");
+        const users = readUsers();                                  // re-read AFTER hashing so concurrent signups can't both win
+        if (users.some((u) => u.email === em)) return json(req, res, 409, { error: "An account with this email already exists." });
+        if (users.length >= MAX_USERS) return json(req, res, 503, { error: "Sign-ups are temporarily closed." });
+        const user = { id: crypto.randomUUID(), name: String(name || "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 60) || em.split("@")[0], email: em, salt, hash, sv: 0, createdAt: new Date().toISOString() };
+        users.push(user); writeUsers(users);
+        setSession(req, res, user);
+        return json(req, res, 201, { ok: true });
+      }
+      if (p === "/api/login" && req.method === "POST") {
+        if (limited("auth:" + ip, 20, 60_000)) return json(req, res, 429, { error: "Too many attempts. Try again in a minute." });
+        const { email, password } = await readBody(req);
+        const em = String(email || "").trim().toLowerCase().slice(0, 254);
+        if (lockedOut(em, ip)) return json(req, res, 429, { error: "Too many failed attempts. Try again in 15 minutes." });
+        const user = readUsers().find((u) => u.email === em);
+        const ok = await verifyPassword(String(password || "").slice(0, 128), user);
+        if (!ok) { noteFail(em, ip); return json(req, res, 401, { error: "Incorrect email or password." }); }
+        failed.delete(`${em}|${ip}`);
+        setSession(req, res, user);
+        return json(req, res, 200, { ok: true });
+      }
+      if (p === "/api/logout" && req.method === "POST") {
+        const u = currentUser(req);
+        if (u) { const users = readUsers(); const i = users.findIndex((x) => x.id === u.id); if (i >= 0) { users[i].sv = (users[i].sv || 0) + 1; writeUsers(users); } } // revokes every session of this user
+        clearSession(req, res);
+        return json(req, res, 200, { ok: true });
+      }
+      if (p === "/api/preview" && req.method === "GET") {         // public: the 3 soonest real markets for the landing page
+        if (limited("pub:" + ip, 30, 60_000)) return json(req, res, 429, { error: "Too many requests" });
+        try {
+          const d = await expiring(5);
+          const rep = predictor.report();                          // real, measured numbers only (see ml/train.py)
+          const served = Object.entries(rep.models || {}).find(([k]) => k.includes("SERVED"))?.[1];
+          const stats = served ? {
+            backtest: served.accuracy, backtestN: served.n,
+            real: rep.real_polymarket?.overall_accuracy ?? null, realN: rep.real_polymarket?.markets ?? null,
+            byMinutes: Object.fromEntries(Object.entries(rep.by_minutes_left || {}).map(([k, v]) => [k, v.accuracy])),
+          } : null;
+          return json(req, res, 200, { count: d.markets.length, stats, markets: d.markets.slice(0, 4).map(({ question, endDate, outcomes, prices }) => ({ question, endDate, outcomes, prices })) });
+        } catch { return json(req, res, 200, { count: 0, stats: null, markets: [] }); }
+      }
+      if (p === "/api/plan" && req.method === "GET") {              // public: pricing (INR, plus a live USD estimate)
+        if (limited("pub:" + ip, 30, 60_000)) return json(req, res, 429, { error: "Too many requests" });
+        return json(req, res, 200, await billing.plan());
+      }
+      // everything below needs a signed-in user
+      let user = currentUser(req);
+      if (!user) return json(req, res, 401, { error: "Not signed in" });
+      user = await billing.sync(user);                              // picks up weekly renewals straight from Razorpay
+      if (limited("user:" + user.id, 180, 60_000)) return json(req, res, 429, { error: "Too many requests" });
+      if (p === "/api/me" && req.method === "GET") return json(req, res, 200, { name: user.name, email: user.email, billing: billing.status(user) });
+      if (p === "/api/billing/checkout" && req.method === "POST") {
+        if (limited("checkout:" + user.id, 8, 3600_000)) return json(req, res, 429, { error: "Too many attempts. Try again later." });
+        return json(req, res, 200, await billing.createCheckout(user));
+      }
+      if (p === "/api/billing/paypal/checkout" && req.method === "POST") {
+        if (limited("checkout:" + user.id, 8, 3600_000)) return json(req, res, 429, { error: "Too many attempts. Try again later." });
+        return json(req, res, 200, await billing.createPaypalCheckout(user, req.headers.origin));   // origin already verified same-origin above
+      }
+      if (p === "/api/billing/paypal/confirm" && req.method === "POST") return json(req, res, 200, await billing.confirmPaypal(user));
+      if (p === "/api/billing/verify" && req.method === "POST") {
+        const u = billing.verifyCheckout(user, await readBody(req));
+        return json(req, res, 200, { ok: true, billing: billing.status(u) });
+      }
+      if (p === "/api/billing/cancel" && req.method === "POST") {
+        await billing.cancel(user);
+        return json(req, res, 200, { ok: true, billing: billing.status(readUsers().find((x) => x.id === user.id)) });
+      }
+      // Free accounts see the markets, but every prediction result is withheld SERVER-SIDE (nothing to unhide in the browser).
+      // The accuracy scorecard needs a plan too (its headline numbers are public on the landing page).
+      if (p === "/api/scorecard" && !billing.entitled(user)) return json(req, res, 402, { error: "Subscription required", paywall: true });
+      if (p === "/api/expiring" && req.method === "GET") {
+        const asked = Number(url.searchParams.get("minutes"));
+        const minutes = WINDOWS.includes(asked) ? asked : 5;
+        try {
+          const d = await expiringWithPredictions(minutes);
+          if (billing.entitled(user)) return json(req, res, 200, d);
+          // locked: keep only which markets have a model (and the coin, for colour) — no pick, probability, price move or chart data
+          return json(req, res, 200, { ...d, locked: true, markets: d.markets.map((m) => ({ ...m, prediction: m.prediction && m.prediction.covered ? { covered: true, locked: true, asset: m.prediction.asset } : m.prediction })) });
+        }
+        catch (e) { log("upstream error:", e.message); return json(req, res, 502, { error: "Could not reach Polymarket. Retrying…" }); }
+      }
+      if (p === "/api/scorecard" && req.method === "GET") return json(req, res, 200, { backtest: predictor.report(), live: tracker.scorecard() });
+      return json(req, res, 404, { error: "Not found" });
+    }
+
+    if (req.method !== "GET" && req.method !== "HEAD") return send(req, res, 405, "text/plain", "Method not allowed", { Allow: "GET, HEAD" });
     if (PAGES[p]) {
       const user = currentUser(req);
       if (p === "/dashboard" && !user) { res.writeHead(302, { Location: "/login" }); return res.end(); }
       if ((p === "/login" || p === "/signup") && user) { res.writeHead(302, { Location: "/dashboard" }); return res.end(); }
-      res.writeHead(200, { "Content-Type": MIME[".html"], "Cache-Control": "no-cache" });
-      return fs.createReadStream(path.join(PUBLIC_DIR, PAGES[p])).pipe(res);
+      if (serveAsset(req, res, path.join(PUBLIC_DIR, PAGES[p]), "text/html; charset=utf-8")) return;
     }
-    // static assets (no traversal)
-    const file = path.normalize(path.join(PUBLIC_DIR, p));
-    if (file.startsWith(PUBLIC_DIR + path.sep) && fs.existsSync(file) && fs.statSync(file).isFile() && !PAGES[p]) {
-      res.writeHead(200, { "Content-Type": MIME[path.extname(file)] || "application/octet-stream", "Cache-Control": "no-cache" });
-      return fs.createReadStream(file).pipe(res);
+    // static assets: only whitelisted types (never .html directly), no dotfiles, no traversal
+    const ext = path.extname(p), file = path.normalize(path.join(PUBLIC_DIR, p));
+    if (MIME[ext] && file.startsWith(PUBLIC_DIR + path.sep) && !p.split("/").some((s) => s.startsWith("."))) {
+      if (serveAsset(req, res, file, MIME[ext])) return;
     }
-    res.writeHead(404, { "Content-Type": "text/plain" }); res.end("Not found");
+    send(req, res, 404, "text/plain", "Not found");
   } catch (e) {
-    json(res, 400, { error: e.message });
+    if (e.code === 503) return json(req, res, 503, { error: e.message && e.message !== "busy" ? e.message : "Server busy, try again." });
+    if (e.expose) return json(req, res, e.code, { error: e.message });          // billing errors written for users
+    if (e.status) { log("razorpay error:", e.status, e.message); return json(req, res, 502, { error: "The payment provider is unavailable. Please try again." }); }
+    const code = [400, 413, 415].includes(e.code) ? e.code : 400;
+    if (code === 413) res.setHeader("Connection", "close");
+    if (!res.headersSent) json(req, res, code, { error: code === 400 ? "Bad request" : e.message });
   }
 });
 
-server.listen(PORT, () => {
-  console.log(`Polymarket Expiry Radar → http://localhost:${PORT}`);
-  tracker.start(() => expiring(5));   // background live track record (logs + grades predictions)
+server.requestTimeout = 15_000;       // slow-loris protection
+server.headersTimeout = 10_000;
+server.keepAliveTimeout = 5_000;
+server.maxHeadersCount = 50;
+server.listen(PORT, HOST, () => {
+  log(`Polipredict → http://${HOST}:${PORT}  (proxy-trusted: ${TRUST_PROXY}, data: ${DATA_DIR})`);
+  tracker.start(() => expiring(5));    // background live track record (logs + grades predictions)
 });
+
+const shutdown = (sig) => { log(sig, "— shutting down"); tracker.flush(); server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 5000).unref(); };
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => shutdown("SIGINT"));
+process.on("uncaughtException", (e) => { log("FATAL", e.stack || e); process.exit(1); });   // systemd restarts us
+process.on("unhandledRejection", (e) => log("unhandled rejection:", e && e.stack || e));

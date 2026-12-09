@@ -17,3 +17,6 @@ function authForm(endpoint, fields) {
     }
   });
 }
+
+const me = document.currentScript;
+authForm(me.dataset.endpoint, me.dataset.fields.split(','));

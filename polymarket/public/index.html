@@ -3,71 +3,117 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Expiry Radar — Polymarket markets closing in 5 minutes</title>
-<meta name="description" content="Live dashboard of every Polymarket market expiring in the next 5 minutes, with countdowns and odds.">
+<title>Polipredict — Polymarket markets closing soon, with a model prediction</title>
+<meta name="description" content="Live dashboard of every Polymarket market about to expire, with real order-book odds, AI predictions and an honest accuracy scorecard.">
+<meta name="theme-color" content="#141415">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<div class="glow"></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="logo" viewBox="0 0 32 32"><circle cx="16" cy="16" r="11.5" fill="none" stroke="#d4f53c" stroke-width="4.6" stroke-dasharray="4.5 4.2" stroke-linecap="round"/><circle cx="16" cy="16" r="3.4" fill="#d4f53c"/></symbol>
+  </svg>
+
+<div class="hero-wrap">
+  <div class="wrap">
+    <nav class="nav">
+      <a class="logo" href="/"><svg class="logo-svg"><use href="#logo"/></svg>Polipredict</a>
+      <div class="nav-mid"><a href="#features">Features</a><a href="#how">How it works</a><a href="#accuracy">Accuracy</a><a href="#pricing">Pricing</a></div>
+      <div class="nav-links"><a class="login" href="/login">Log in</a><a class="btn" href="/signup">Sign up</a></div>
+    </nav>
+
+    <section class="hero">
+      <h1>Every Polymarket market about to close, with the model's call on each</h1>
+      <p class="sub">Live countdowns and real order-book odds for markets closing in the next hour, plus an Up/Down prediction on the 5-minute crypto markets. Accuracy is published, measured on data the model never saw.</p>
+      <div class="cta"><a class="btn primary lg" href="/signup">Sign up free</a><a class="btn lg" href="#pricing">See pricing</a></div>
+      <p class="fine">No Polymarket account or API key needed · Not financial advice</p>
+
+      <div class="frame-wrap"><div class="frame"><div class="app">
+        <aside class="side">
+          <div class="logo"><svg class="logo-svg"><use href="#logo"/></svg>Polipredict</div>
+          <div class="nav-i on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Dashboard</div>
+          <div class="nav-i"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Expiring</div>
+          <div class="nav-i"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg>Predictions</div>
+          <div class="nav-i"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5h5"/></svg>Scorecard</div>
+        </aside>
+        <div class="main">
+          <div class="m-head"><div><h3>Expiring now</h3><p>Real markets, live from Polymarket</p></div><div class="m-live"><span class="dot"></span><span id="pvUpdated">Loading…</span></div></div>
+          <div class="m-grid">
+            <div class="m-left">
+              <div class="kpis2">
+                <div class="k2"><div><small>Markets closing within 5 min</small><b id="pvCount">–</b></div></div>
+                <div class="k2"><div><small>Next expiry in</small><b id="pvNext">–</b></div></div>
+              </div>
+              <div class="box"><h4>Closing soon <span>live odds, Up</span></h4><div id="pvRows"><div class="row"><span class="q" style="color:var(--muted)">Loading live markets…</span></div></div></div>
+            </div>
+            <div class="box"><h4>Predictor accuracy <span>unseen data</span></h4>
+              <div class="big" id="pvAcc">–</div><p style="font-size:12px;color:var(--muted);margin-top:6px" id="pvAccNote">measured on held-out predictions</p>
+              <div class="bars" id="pvBars"></div>
+              <p style="font-size:11px;color:var(--muted);margin-top:8px">Accuracy by minutes left in the window</p></div>
+          </div>
+        </div>
+      </div></div></div>
+    </section>
+  </div>
+</div>
+
 <div class="wrap">
-  <nav class="nav">
-    <a class="logo" href="/"><span class="logo-mark"><i></i></span>Expiry Radar</a>
-    <div class="nav-links">
-      <a class="btn" href="/login">Log in</a>
-      <a class="btn primary" href="/signup">Sign up free</a>
+  <section class="sec" id="features">
+    <span class="eyebrow">Features</span>
+    <h2>Built for the last minutes of a market</h2>
+    <p class="lead">Odds move fastest when the clock is almost out, so that is where the tools focus.</p>
+    <div class="features">
+      <div class="feature"><div class="fi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/></svg></div><h3>Live countdowns</h3><p>Every card ticks down to the second and turns red in the final minute.</p></div>
+      <div class="feature"><div class="fi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"/></svg></div><h3>Real order-book odds</h3><p>Prices come from Polymarket's live order book — the same midpoint polymarket.com shows, not stale quotes.</p></div>
+      <div class="feature"><div class="fi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg></div><h3>AI predictions</h3><p>Up/Down probabilities for the 5-minute crypto markets, from a calibrated neural-network model.</p></div>
+      <div class="feature"><div class="fi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg></div><h3>Honest scorecard</h3><p>Backtested on unseen data and graded live against real resolutions. We show the numbers, good or bad.</p></div>
     </div>
-  </nav>
-
-  <section class="hero">
-    <span class="pill"><span class="dot"></span> Live data from Polymarket</span>
-    <h1>Never miss a market that's <span class="grad">about to expire</span></h1>
-    <p class="sub">Every Polymarket market closing in the next 5 minutes — with live countdowns, odds and volume — on one screen.</p>
-    <div class="cta">
-      <a class="btn primary lg" href="/signup">Get started free</a>
-      <a class="btn lg" href="/login">I have an account</a>
-    </div>
-
-    <!-- filled with real, live Polymarket data; stays hidden if none is available -->
-    <div class="preview" id="preview" hidden></div>
   </section>
 
-  <section class="features">
-    <div class="feature"><div class="ico">⏱</div><h3>Live countdowns</h3><p>Every card ticks down to the second and turns red in the final minute.</p></div>
-    <div class="feature"><div class="ico">📊</div><h3>Odds at a glance</h3><p>See Yes/No (or Up/Down) probabilities, volume and liquidity without opening each market.</p></div>
-    <div class="feature"><div class="ico">🔓</div><h3>No API key needed</h3><p>Powered by Polymarket's public Gamma API — read-only market data, nothing to configure.</p></div>
-    <div class="feature"><div class="ico">⚡</div><h3>Auto-refresh</h3><p>The list refreshes every few seconds and expired markets drop off automatically.</p></div>
+  <section class="sec" id="how">
+    <span class="eyebrow">How it works</span>
+    <h2>From sign-up to market in three steps</h2>
+    <div class="steps">
+      <div class="step"><b>01</b><h3>Create an account</h3><p>Sign up with your email in seconds. Free, no card.</p></div>
+      <div class="step"><b>02</b><h3>Open the dashboard</h3><p>See all markets closing in 5, 15, 30 or 60 minutes, soonest first.</p></div>
+      <div class="step"><b>03</b><h3>Jump to Polymarket</h3><p>One click opens the market so you can act before it closes.</p></div>
+    </div>
   </section>
 
-  <section class="steps">
-    <div class="step"><b>01</b><h3>Create an account</h3><p>Sign up with your email in seconds.</p></div>
-    <div class="step"><b>02</b><h3>Open the dashboard</h3><p>All markets ending within 5 minutes, soonest first.</p></div>
-    <div class="step"><b>03</b><h3>Jump to Polymarket</h3><p>One click opens the market so you can act before it closes.</p></div>
+  <section class="sec" id="accuracy">
+    <span class="eyebrow">Accuracy</span>
+    <h2>Measured, not promised</h2>
+    <p class="lead">Every figure comes from data the model never saw during training.</p>
+    <div class="acc">
+      <div class="acc-num">
+        <div class="acc-big"><div><b id="accA">–</b><span>Backtest accuracy</span></div><div><b id="accB">–</b><span>On real resolved Polymarket markets</span></div></div>
+        <div class="bars" id="accBars" style="height:120px"></div>
+        <p style="font-size:12px;color:var(--muted);margin-top:10px">Accuracy by minutes left in the 5-minute window</p>
+      </div>
+      <div class="honest"><h3>What the model can and cannot do</h3>
+        <p>When a 5-minute market first opens, nobody can predict it: the model is only slightly better than a coin flip. It gets more accurate as the window runs because the price has already moved — and Polymarket's own odds reflect that too.</p>
+        <p style="margin-top:12px">Treat predictions as information, not advice. Past accuracy doesn't guarantee future results, and prices come from Binance while Polymarket resolves with Chainlink.</p></div>
+    </div>
+  </section>
+
+  <section class="sec" id="pricing">
+    <span class="eyebrow">Pricing</span>
+    <h2>Free to browse. Pay only for the predictions.</h2>
+    <p class="lead">Sign up free and browse every expiring market. Add the AI predictions for ₹100 for the first day. No contracts.</p>
+    <div class="price-grid">
+      <div class="price-card soft"><span class="tag">Free</span><b class="amt">₹0</b><span class="per">forever, no card needed</span><small>&nbsp;</small><ul><li>Every market closing in 5–60 minutes</li><li>Live countdowns and order-book odds</li><li>No AI predictions</li></ul><a class="btn" href="/signup">Sign up free</a></div>
+      <div class="price-card"><span class="tag">Predictions</span><b class="amt" id="prFirst">₹100</b><span class="per">for your first 24 hours</span><small id="prFirstUsd"></small><ul><li>Everything in Free</li><li>AI Up/Down predictions + confidence</li><li>Price charts + accuracy scorecard</li></ul><a class="btn primary" href="/signup">Sign up, then pay <span id="prFirst2">₹100</span></a></div>
+      <div class="price-card soft"><span class="tag">Then</span><b class="amt" id="prWeek">₹299</b><span class="per">per week, cancel any time</span><small id="prWeekUsd"></small><ul><li>Renews weekly after day one</li><li>Pay by UPI, card or netbanking</li></ul><a class="btn" href="/signup">Create account</a></div>
+    </div>
+    <p class="fine" style="text-align:left;margin-top:14px" id="prFine">Charged in INR via Razorpay.</p>
   </section>
 
   <section class="cta-band">
-    <h2>See what's closing right now</h2>
-    <p>Free to use. Not financial advice — data is informational only.</p>
-    <a class="btn primary lg" href="/signup">Create free account</a>
+    <h2>See what is closing right now</h2>
+    <p>Free to browse. Data is informational only, not financial advice.</p>
+    <a class="btn primary lg" href="/signup">Create a free account</a>
   </section>
 </div>
-<footer><div class="wrap">© Expiry Radar · Unofficial tool, not affiliated with Polymarket.</div></footer>
-
-<script>
-const box = document.getElementById('preview');
-let rows = [];
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const clock = (s) => String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
-function draw() {
-  const live = rows.filter((m) => new Date(m.endDate) > Date.now());
-  box.hidden = !live.length;
-  box.innerHTML = '<div class="row" style="color:var(--muted);font-size:12px"><span class="dot"></span>Live right now on Polymarket</div>' +
-    live.map((m) => `<div class="row"><span class="q">${esc(m.question)}</span><span class="timer" data-end="${esc(m.endDate)}">${clock(Math.max(0, Math.floor((new Date(m.endDate) - Date.now()) / 1000)))}</span></div>`).join('');
-}
-async function load() {
-  try { rows = (await (await fetch('/api/preview')).json()).markets || []; } catch { rows = []; }
-  draw();
-}
-load(); setInterval(load, 15000); setInterval(draw, 1000);
-</script>
+<footer><div class="wrap legal-links"><span>© Polipredict · Unofficial tool, not affiliated with Polymarket · Not financial advice</span><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/refund">Refunds</a><a href="/contact">Contact</a></div></footer>
+<script src="/landing.js"></script>
 </body>
 </html>

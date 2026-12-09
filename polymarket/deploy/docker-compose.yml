@@ -1,0 +1,26 @@
+# Expiry Radar as one more container on the shared server. No published ports: only the existing Caddy
+# container reaches it, by name, over the digitalocean_internal network (same pattern as webtoapp-web-1).
+services:
+  expiry-radar:
+    build: ..
+    image: expiry-radar:latest
+    container_name: expiry-radar
+    restart: unless-stopped
+    env_file: [{ path: ./billing.env, required: false }]   # Razorpay keys etc. — lives only on the server, never in git
+    environment:
+      TRUST_PROXY: "1"
+    volumes:
+      - radar-data:/data              # accounts, session secret, prediction log (persists across rebuilds)
+    networks: [digitalocean_internal]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 128
+    cpus: 0.5
+volumes:
+  radar-data:
+networks:
+  digitalocean_internal:
+    external: true

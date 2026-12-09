@@ -111,6 +111,7 @@ async function predict(m, nowMs = Date.now()) {
       covered: true, asset: asset.toUpperCase(), pUp, pDown: 1 - pUp, pick, confidence: conf,
       historicalAccuracy: accuracyAtConfidence(conf),
       moveSoFarPct: ft.retSf * 100, price: ft.cur, startRef: ft.refPrice,
+      spark: c.slice(-40).map((x) => x[4]),             // real Binance 1-minute closes, for the card's mini price chart
       marketUp: m.prices && m.prices.length >= 2 ? (upIsFirst ? m.prices[0] : m.prices[1]) : null,
     };
   } catch (e) {

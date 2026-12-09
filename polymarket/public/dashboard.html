@@ -3,33 +3,84 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Dashboard — Expiry Radar</title>
+<meta name="theme-color" content="#141415">
+<title>Dashboard — Polipredict</title>
 <link rel="stylesheet" href="/style.css">
 </head>
-<body>
-<div class="glow"></div>
-<header class="topbar"><div class="wrap"><nav class="nav">
-  <a class="logo" href="/"><span class="logo-mark"><i></i></span>Expiry Radar</a>
-  <div class="user"><span id="who"></span><button class="btn" id="out">Log out</button></div>
-</nav></div></header>
-
-<main class="wrap dash">
-  <div class="dash-head">
-    <div>
-      <h1>Expiring in <span id="winLabel">5 minutes</span></h1>
-      <p>Active Polymarket markets that close soon, soonest first.</p>
+<body class="dx">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="logo" viewBox="0 0 32 32"><circle cx="16" cy="16" r="11.5" fill="none" stroke="#d4f53c" stroke-width="4.6" stroke-dasharray="4.5 4.2" stroke-linecap="round"/><circle cx="16" cy="16" r="3.4" fill="#d4f53c"/></symbol></svg>
+<div class="shell">
+  <aside class="sb">
+    <a class="sb-brand" href="/"><svg class="logo-svg"><use href="#logo"/></svg><div><b>Polipredict</b><small>Polymarket predictions</small></div></a>
+    <nav class="sb-nav" id="nav">
+      <button class="on" data-go="top"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Markets</button>
+      <button data-go="score"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg>AI accuracy</button>
+      <a href="/contact"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01"/></svg>Help &amp; contact</a>
+      <a href="/refund"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/></svg>Refund policy</a>
+    </nav>
+    <div class="sb-plan" id="planCard" hidden>
+      <b id="planTitle">Your plan</b><span id="planText"></span>
+      <button class="btn" id="cancel" hidden>Cancel plan</button>
+      <button class="btn primary" id="subscribe" data-subscribe hidden>Subscribe</button>
     </div>
-    <div class="live"><span class="dot"></span><span id="updated">Loading…</span></div>
-  </div>
+    <button class="sb-out" id="out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 4H5v16h4M16 8l4 4-4 4M20 12H9"/></svg>Log out</button>
+  </aside>
 
-  <div class="stats">
-    <div class="stat"><span>Markets expiring</span><b id="sCount">–</b></div>
-    <div class="stat"><span>Next expiry in</span><b id="sNext">–</b></div>
-    <div class="stat"><span>Total volume</span><b id="sVol">–</b></div>
-    <div class="stat"><span>Total liquidity</span><b id="sLiq">–</b></div>
-  </div>
+  <div class="col" id="top">
+    <div class="dx-top"><span class="src"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 4h14v16H5zM9 9h6M9 13h6"/></svg>Source: Polymarket</span><span class="user-pill"><span class="av" id="av"></span><span id="who"></span></span></div>
 
-  <section class="score" id="score" hidden>
+    <div id="paywallWrap" class="modal" hidden>
+  <div class="modal-bg" id="pwBg"></div>
+  <section class="paywall" role="dialog" aria-modal="true" aria-labelledby="pwTitle"><button class="modal-x" id="pwClose" aria-label="Close">×</button>
+    <span class="eyebrow">Polipredict</span>
+    <h1 id="pwTitle">AI predictions: 24 hours for <span id="pwFirst">₹100</span></h1>
+    <p class="lead">See the AI Up/Down predictions, confidence scores, price charts and the accuracy scorecard. After the first day it continues at <b id="pwWeek">₹299</b> a week. Cancel any time.</p>
+    <div class="pw-prices">
+      <div><b id="pwFirst2">₹100</b><span>today · 24 hours of access</span><small id="pwFirstUsd"></small></div>
+      <div><b id="pwWeek2">₹299</b><span>then every week</span><small id="pwWeekUsd"></small></div>
+    </div>
+    <ul class="pw-list"><li>Up/Down probability and confidence on every covered market</li><li>Live price chart against the window-start price</li><li>Full accuracy scorecard, measured on unseen data</li></ul>
+    <div class="pay-opts">
+      <button class="btn primary lg" id="pay">Pay ₹100 · UPI / card</button>
+      <button class="btn lg paypal" id="payPaypal" hidden>Pay with PayPal</button>
+    </div>
+    <p class="pp-note" id="ppNote" hidden></p>
+    <p class="err" id="payErr"></p>
+    <p class="fine" id="pwFine">Pay by UPI, card or netbanking via Razorpay. Charged in INR. By continuing you accept the <a href="/terms">Terms</a> and <a href="/refund">Refund policy</a>.</p>
+  </section>
+</div>
+
+    <div id="appBody">
+      <div class="notice" id="notice" hidden></div>
+      <div class="lock-banner" id="lockBanner" hidden>
+        <span class="lk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span>
+        <div><b>You're on the free plan</b><span>Markets and live odds are free. Subscribe to see predictions, confidence and price charts.</span></div>
+        <button class="btn primary" data-subscribe>Subscribe</button>
+      </div>
+      <div class="dx-head">
+        <div><h1>Expiring markets</h1><p>Polymarket windows closing soon, with a model prediction where one exists</p></div>
+        <div class="pills">
+          <div class="pill-stat"><div><b id="pAcc">–</b><small id="pAccLbl">Accuracy</small></div></div>
+          <div class="pill-stat"><div><b id="sCount">–</b><small>Active markets</small></div></div>
+          <div class="pill-stat"><div><b id="pUpd">–</b><small>Last update</small></div></div>
+        </div>
+      </div>
+
+      <div class="dx-tools">
+        <div class="cats" id="cats">
+          <button class="cat on" data-c="all">All markets</button>
+          <button class="cat" data-c="ai">With AI prediction</button>
+          <button class="cat" data-c="other">Other</button>
+        </div>
+        <label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="q" type="search" placeholder="Search markets (e.g. BTC, XRP)"></label>
+        <select id="sort"><option value="time">Soonest</option><option value="volume">Volume</option><option value="liquidity">Liquidity</option></select>
+        <div class="ranges" id="chips"><button class="rg" data-m="1">1m</button><button class="rg on" data-m="5">5m</button><button class="rg" data-m="15">15m</button><button class="rg" data-m="30">30m</button><button class="rg" data-m="60">1h</button></div>
+        <button class="refresh" id="refresh" title="Refresh now" aria-label="Refresh now"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 11a8 8 0 1 0-2 5.3M20 4v7h-7"/></svg></button>
+      </div>
+
+      <div class="grid" id="grid"></div>
+
+      <section class="score" id="score" hidden>
     <div class="score-head">
       <div><h2>How accurate is the predictor?</h2><p id="scoreSub"></p></div>
       <button class="chip" id="scoreToggle">Show details</button>
@@ -37,175 +88,9 @@
     <div class="score-kpis" id="scoreKpis"></div>
     <div class="score-body" id="scoreBody" hidden></div>
   </section>
-
-  <div class="tools">
-    <input id="q" type="search" placeholder="Search markets (e.g. bitcoin)">
-    <select id="sort">
-      <option value="time">Sort: soonest</option>
-      <option value="volume">Sort: volume</option>
-      <option value="liquidity">Sort: liquidity</option>
-    </select>
-    <div class="chips" id="chips">
-      <button class="chip on" data-m="5">5 min</button>
-      <button class="chip" data-m="15">15 min</button>
-      <button class="chip" data-m="30">30 min</button>
-      <button class="chip" data-m="60">1 hour</button>
     </div>
   </div>
-
-  <div class="grid" id="grid"></div>
-</main>
-
-<script>
-const $ = (id) => document.getElementById(id);
-const REFRESH_MS = 10000;
-let minutes = 5, markets = [], loaded = false;
-
-const money = (n) => n == null ? '—' : n >= 1e6 ? '$' + (n / 1e6).toFixed(2) + 'M' : n >= 1e3 ? '$' + (n / 1e3).toFixed(1) + 'K' : '$' + Math.round(n);
-const clock = (s) => { s = Math.max(0, s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return (h ? h + ':' + String(m).padStart(2, '0') : String(m).padStart(2, '0')) + ':' + String(s % 60).padStart(2, '0'); };
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const secsLeft = (m) => Math.floor((new Date(m.endDate) - Date.now()) / 1000);
-
-async function boot() {
-  const r = await fetch('/api/me');
-  if (!r.ok) return (location.href = '/login');
-  const me = await r.json();
-  $('who').textContent = me.name;
-  $('grid').innerHTML = '<div class="skel"></div>'.repeat(6);
-  load(); setInterval(load, REFRESH_MS); setInterval(render, 1000);
-}
-
-async function load() {
-  try {
-    const r = await fetch('/api/expiring?minutes=' + minutes);
-    if (r.status === 401) return (location.href = '/login');
-    const j = await r.json();
-    if (!r.ok) throw new Error(j.error);
-    markets = j.markets; loaded = true;
-    $('updated').textContent = 'Updated ' + new Date().toLocaleTimeString();
-  } catch (e) {
-    if (!loaded) { $('grid').innerHTML = `<div class="errbox">${esc(e.message)}<br>Retrying automatically…</div>`; }
-    $('updated').textContent = 'Connection issue — retrying';
-    return;
-  }
-  render();
-}
-
-function render() {
-  if (!loaded) return;
-  const q = $('q').value.trim().toLowerCase(), sort = $('sort').value;
-  // drop anything already expired (data is refreshed every 10s, countdown runs every 1s)
-  const live = markets.filter((m) => secsLeft(m) > 0);
-  let list = live.filter((m) => !q || m.question.toLowerCase().includes(q));
-  list.sort((a, b) => sort === 'volume' ? (b.volume ?? -1) - (a.volume ?? -1) : sort === 'liquidity' ? (b.liquidity ?? -1) - (a.liquidity ?? -1) : new Date(a.endDate) - new Date(b.endDate));
-
-  $('sCount').textContent = live.length;
-  $('sNext').textContent = live.length ? clock(Math.min(...live.map(secsLeft))) : '–';
-  const sum = (k) => { const v = live.map((m) => m[k]).filter((x) => x != null); return v.length ? money(v.reduce((a, b) => a + b, 0)) : '—'; };
-  $('sVol').textContent = sum('volume');
-  $('sLiq').textContent = sum('liquidity');
-
-  if (!list.length) {
-    $('grid').innerHTML = `<div class="empty">${live.length ? 'No markets match your search.' : `No markets expiring in the next ${minutes} minutes.<br>New ones appear automatically.`}</div>`;
-    return;
-  }
-  // update in place when the set is unchanged so hover/scroll isn't disturbed
-  const key = list.map((m) => m.id).join(',');
-  if ($('grid').dataset.key === key) {
-    list.forEach((m) => {
-      const el = document.querySelector(`[data-id="${m.id}"]`); if (!el) return;
-      const s = secsLeft(m);
-      el.querySelector('.timer').textContent = clock(s);
-      const pb = el.querySelector('.pred'); if (pb) pb.outerHTML = predBlock(m);
-      el.classList.toggle('hot', s <= 60);
-    });
-    return;
-  }
-  $('grid').dataset.key = key;
-  $('grid').innerHTML = list.map(card).join('');
-}
-
-function predBlock(m) {
-  const p = m.prediction;
-  if (!p || !p.covered) return `<div class="pred off">${esc(p?.reason || 'No prediction')}</div>`;
-  const pct = (x) => (x * 100).toFixed(1) + '%';
-  const up = p.pick === 'Up';
-  const diff = p.marketUp != null ? (p.pUp - p.marketUp) * 100 : null;
-  return `<div class="pred ${up ? 'up' : 'down'}">
-    <div class="pred-main"><span class="pred-lbl">AI prediction</span><b>${up ? '▲ UP' : '▼ DOWN'} ${pct(p.confidence)}</b></div>
-    <div class="pred-bar"><i style="width:${p.pUp * 100}%"></i></div>
-    <div class="pred-sub"><span>Up ${pct(p.pUp)} · Down ${pct(p.pDown)}</span><span>Move so far ${p.moveSoFarPct >= 0 ? '+' : ''}${p.moveSoFarPct.toFixed(3)}%</span></div>
-    ${p.historicalAccuracy != null ? `<div class="pred-sub"><span>When the model was this confident it was right ${pct(p.historicalAccuracy)} of the time (backtest)</span></div>` : ''}
-  </div>`;
-}
-
-function card(m) {
-  const s = secsLeft(m);
-  const [o1 = 'Yes', o2 = 'No'] = m.outcomes;
-  const hasPx = m.prices.length >= 2 && m.prices.slice(0, 2).every(Number.isFinite);
-  const c1 = hasPx ? Math.round(m.prices[0] * 100) : null, c2 = hasPx ? Math.round(m.prices[1] * 100) : null;
-  const bidAsk = m.bestBid != null && m.bestAsk != null ? ` · ${esc(o1)} bid ${Math.round(m.bestBid * 100)}¢ / ask ${Math.round(m.bestAsk * 100)}¢` : '';
-  const img = m.image ? `<img src="${esc(m.image)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ph'}))">` : '<div class="ph"></div>';
-  return `<article class="mkt${s <= 60 ? ' hot' : ''}" data-id="${esc(m.id)}">
-    <div class="mkt-top">${img}<h3>${esc(m.question)}</h3><span class="timer">${clock(s)}</span></div>
-    ${hasPx ? `<div class="odds"><span class="g">${esc(o1)} ${c1}¢</span><span class="r">${esc(o2)} ${c2}¢</span></div><div class="bar" title="Polymarket odds · ${esc(m.priceSource)}"><div class="a" style="width:${m.prices[0] * 100}%"></div><div class="b" style="width:${m.prices[1] * 100}%"></div></div>` : '<div class="bar"><div style="flex:1;background:var(--panel2);color:var(--muted)">Price unavailable</div></div>'}
-    ${predBlock(m)}
-    <div class="meta"><span>${m.volume == null ? 'No trades yet' : 'Vol ' + money(m.volume)} · Liq ${money(m.liquidity)}</span><span>${bidAsk.replace(/^ · /, '')}</span><a href="${esc(m.url)}" target="_blank" rel="noopener noreferrer">Open ↗</a></div>
-  </article>`;
-}
-
-let sc = null, scOpen = false;
-const pc = (x) => x == null ? '—' : (x * 100).toFixed(1) + '%';
-async function loadScore() {
-  try { const r = await fetch('/api/scorecard'); if (r.ok) { sc = await r.json(); drawScore(); } } catch {}
-}
-function drawScore() {
-  if (!sc || !sc.backtest || !sc.backtest.models) return;
-  const b = sc.backtest, live = sc.live, real = b.real_polymarket, vm = b.vm || b.vs_market;
-  const served = Object.entries(b.models).find(([k]) => k.includes('SERVED'))[1];
-  $('score').hidden = false;
-  $('scoreSub').textContent = 'Every figure below was measured on data the model never saw during training.';
-  const kpi = (label, val, note) => `<div class="kpi"><span>${label}</span><b>${val}</b><small>${note}</small></div>`;
-  $('scoreKpis').innerHTML =
-    kpi('Backtest accuracy', pc(served.accuracy), `${served.n.toLocaleString()} unseen predictions, ${b.split.test[0].slice(0,10)} → ${b.split.test[1].slice(0,10)}`) +
-    kpi('Real Polymarket results', real ? pc(real.overall_accuracy) : '—', real ? `graded on ${real.markets.toLocaleString()} resolved markets` : '') +
-    kpi('Live track record', live.overall.n ? pc(live.overall.accuracy) : 'collecting…', live.overall.n ? `${live.overall.n} predictions on ${live.marketsGraded} markets since the server started` : 'needs a few finished markets') +
-    kpi('Coin-flip baseline', '50%', 'what random guessing scores');
-  const rows = [5, 4, 3, 2, 1].map((m) => {
-    const t = b.by_minutes_left[m], r = real && real.by_minutes_left[m], l = live.byMinutesLeft[m], v = vm && vm.by_minutes_left[m];
-    return `<tr><td>${m} min left</td><td>${pc(t.accuracy)}</td><td>${r ? pc(r.accuracy) : '—'}</td><td>${l && l.n ? pc(l.accuracy) + ' <small>(' + l.n + ')</small>' : '—'}</td>${vm ? `<td>${v ? pc(v.market_acc) : '—'}</td>` : ''}</tr>`;
-  }).join('');
-  const calib = b.by_confidence.map((c) => `<tr><td>${c.bucket}</td><td>${pc(c.avg_confidence)}</td><td>${pc(c.actual_accuracy)}</td><td>${c.n.toLocaleString()}</td></tr>`).join('');
-  const mods = Object.entries(b.models).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${pc(v.accuracy)}</td><td>${v.log_loss}</td><td>${v.auc}</td></tr>`).join('');
-  const dis = vm && vm.disagreement;
-  $('scoreBody').innerHTML = `
-    <div class="score-cols">
-      <div><h3>Accuracy by time left in the window</h3>
-        <table><tr><th></th><th>Backtest</th><th>Real results</th><th>Live</th>${vm ? '<th>Polymarket odds*</th>' : ''}</tr>${rows}</table>
-        ${vm ? `<p class="note">*Polymarket's own implied odds, graded on a sample of ${vm.n_markets.toLocaleString()} resolved markets at the same moments. Caution: Polymarket's price history is only sampled about once a minute and can lag, so this comparison flatters the model — it does not prove an edge over live traders.</p>` : ''}</div>
-      <div><h3>Does 80% confidence mean 80% right?</h3>
-        <table><tr><th>Stated</th><th>Avg claimed</th><th>Actually right</th><th>Count</th></tr>${calib}</table></div>
-      <div><h3>Models compared (unseen test data)</h3>
-        <table><tr><th>Model</th><th>Accuracy</th><th>Log-loss</th><th>AUC</th></tr>${mods}</table></div>
-    </div>
-    ${dis ? `<p class="note"><b>Model vs the market:</b> when the model and Polymarket's odds disagree by 10+ points (${dis.n.toLocaleString()} cases), the model was right ${pc(dis.model_right)} of the time and the market ${pc(dis.market_right)}.</p>` : ''}
-    <p class="note"><b>Read this honestly:</b> right when a market opens (5 min left) accuracy is only ${pc(b.by_minutes_left[5].accuracy)}, barely better than a coin flip — nobody can predict a fresh 5-minute move. Accuracy climbs later in the window mostly because the price has already moved, which Polymarket's odds also reflect. The neural net and gradient boosting add almost nothing over a simple random-walk formula (${pc(b.models['Random-walk formula Φ(z)'].accuracy)}). Prices come from Binance; Polymarket resolves with Chainlink, so ~4% of outcomes can differ. Not financial advice.</p>`;
-}
-$('scoreToggle').addEventListener('click', () => { scOpen = !scOpen; $('scoreBody').hidden = !scOpen; $('scoreToggle').textContent = scOpen ? 'Hide details' : 'Show details'; });
-loadScore(); setInterval(loadScore, 30000);
-
-$('q').addEventListener('input', () => { $('grid').dataset.key = ''; render(); });
-$('sort').addEventListener('change', () => { $('grid').dataset.key = ''; render(); });
-$('chips').addEventListener('click', (e) => {
-  const b = e.target.closest('.chip'); if (!b) return;
-  document.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c === b));
-  minutes = +b.dataset.m; loaded = false; $('grid').dataset.key = '';
-  $('winLabel').textContent = minutes === 60 ? '1 hour' : minutes + ' minutes';
-  $('grid').innerHTML = '<div class="skel"></div>'.repeat(6);
-  load();
-});
-$('out').addEventListener('click', async () => { await fetch('/api/logout', { method: 'POST' }); location.href = '/'; });
-boot();
-</script>
+</div>
+<script src="/dashboard.js"></script>
 </body>
 </html>

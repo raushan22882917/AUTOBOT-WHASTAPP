@@ -1,0 +1,9 @@
+# Add to the shared Caddy's Caddyfile (for CallPulse that is deploy/digitalocean/Caddyfile in ITS repo, because its
+# deploy.sh overwrites the server's copy). Same pattern as the web2app block already there.
+polipredict.autobot360.com {
+	encode zstd gzip
+	request_body {
+		max_size 16KB
+	}
+	reverse_proxy expiry-radar:3000
+}

@@ -4,7 +4,9 @@ const fs = require("fs");
 const path = require("path");
 const { predict, SLUG } = require("./predictor");
 
-const FILE = path.join(__dirname, "data", "predictions.json");
+const DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, "data"));
+fs.mkdirSync(DIR, { recursive: true, mode: 0o700 });
+const FILE = path.join(DIR, "predictions.json");
 const GAMMA = "https://gamma-api.polymarket.com";
 let entries = {};
 try { entries = JSON.parse(fs.readFileSync(FILE, "utf8")); } catch {}
@@ -79,4 +81,4 @@ function start(getMarkets) {
   setInterval(tick, 15000); tick();
 }
 
-module.exports = { start, scorecard };
+module.exports = { start, scorecard, flush: save };

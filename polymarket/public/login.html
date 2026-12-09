@@ -3,16 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Log in — Expiry Radar</title>
+<meta name="theme-color" content="#141415">
+<title>Log in — Polipredict</title>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<div class="glow"></div>
-<div class="wrap"><nav class="nav"><a class="logo" href="/"><span class="logo-mark"><i></i></span>Expiry Radar</a></nav></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="logo" viewBox="0 0 32 32"><circle cx="16" cy="16" r="11.5" fill="none" stroke="#d4f53c" stroke-width="4.6" stroke-dasharray="4.5 4.2" stroke-linecap="round"/><circle cx="16" cy="16" r="3.4" fill="#d4f53c"/></symbol></svg>
+<div class="wrap"><nav class="nav"><a class="logo" href="/"><svg class="logo-svg"><use href="#logo"/></svg>Polipredict</a><div class="nav-links"><a class="btn primary" href="/signup">Sign up</a></div></nav></div>
 <main class="auth">
   <form class="card" id="f" novalidate>
-    <h2>Welcome back</h2>
-    <p class="lead">Log in to see markets expiring soon.</p>
+    <h2>Log in</h2>
+    <p class="lead">See the Polymarket markets closing soon.</p>
     <label for="email">Email</label>
     <input id="email" type="email" autocomplete="email" required autofocus>
     <label for="password">Password</label>
@@ -22,7 +23,6 @@
     <p class="alt">New here? <a href="/signup">Create an account</a></p>
   </form>
 </main>
-<script src="/auth.js"></script>
-<script>authForm('/api/login', ['email','password']);</script>
+<script src="/auth.js" data-endpoint="/api/login" data-fields="email,password"></script>
 </body>
 </html>
