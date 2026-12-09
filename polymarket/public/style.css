@@ -294,3 +294,6 @@ body.dx input,body.dx textarea{-webkit-user-select:text;user-select:text}
 body.dx img{-webkit-user-drag:none;user-drag:none;pointer-events:none}
 .wm{position:fixed;inset:0;z-index:9999;pointer-events:none;background-repeat:repeat}
 @media print{body.dx *{display:none!important}body.dx::before{content:"Printing is disabled";display:block;padding:40px;color:#000}}
+
+.ok{margin:0 0 16px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);color:var(--text);font-size:13px}
+.ok[hidden]{display:none}

@@ -11,6 +11,7 @@ const crypto = require("crypto");
 const predictor = require("./predictor");
 const tracker = require("./tracker");
 const createBilling = require("./billing");
+const createMailer = require("./mailer");
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || "127.0.0.1";                 // loopback by default; a reverse proxy faces the internet
@@ -42,6 +43,7 @@ const writeUsers = (u) => {
   fs.renameSync(tmp, USERS_FILE);
 };
 const billing = createBilling({ DATA_DIR, readUsers, writeUsers, log });
+const mailer = createMailer({ log });
 // scrypt runs off the event loop; the number of concurrent hashes is capped so logins can't exhaust CPU/RAM.
 let hashing = 0;
 const scrypt = (pw, salt) =>
@@ -57,6 +59,10 @@ async function verifyPassword(pw, user) {
   return !!user && a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 const COMMON = new Set(["password", "12345678", "123456789", "1234567890", "qwertyuiop", "password1", "iloveyou1", "11111111", "00000000", "abcd1234", "qwerty123", "password123", "admin1234", "letmein123"]);
+
+const passwordError = (pw, em) =>
+  pw.length < 8 || pw.length > 128 ? "Password must be 8–128 characters."
+  : new Set(pw).size < 4 || COMMON.has(pw.toLowerCase()) || pw.toLowerCase() === em ? "That password is too easy to guess. Choose another." : null;
 
 // ---------- request info, rate limits ----------
 // TRUST_PROXY=1 means "a reverse proxy (Caddy) is the ONLY way to reach this process" — true in Docker with no published port,
@@ -123,7 +129,7 @@ function tooManyNetworks(uid, ip) {
 }
 setInterval(() => { const now = Date.now(); for (const [u, m] of userIps) { for (const [k, t] of m) if (now - t > 3600_000) m.delete(k); if (!m.size) userIps.delete(u); } }, 300_000).unref();
 const SITE = (process.env.SITE_URL || "https://polipredict.autobot360.com").replace(/\/$/, "");
-const ROBOTS = "User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /dashboard\nDisallow: /login\nDisallow: /signup\n\nSitemap: " + SITE + "/sitemap.xml\n\n" +
+const ROBOTS = "User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /dashboard\nDisallow: /login\nDisallow: /signup\nDisallow: /forgot\nDisallow: /reset\n\nSitemap: " + SITE + "/sitemap.xml\n\n" +
   ["GPTBot", "ChatGPT-User", "OAI-SearchBot", "ClaudeBot", "Claude-Web", "anthropic-ai", "CCBot", "PerplexityBot", "Bytespider", "Amazonbot", "Google-Extended", "Applebot-Extended", "cohere-ai", "Diffbot", "FacebookBot", "meta-externalagent", "AhrefsBot", "SemrushBot", "MJ12bot", "DotBot", "PetalBot"]
     .map((b) => `User-agent: ${b}\nDisallow: /\n`).join("\n");
 
@@ -160,7 +166,7 @@ const CSP = `default-src 'none'; script-src 'self' https://checkout.razorpay.com
   "base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'";
 function securityHeaders(req, res, p) {
   // public pages (landing, legal) are indexable with snippets; the app, login and API stay out of search indexes
-  if (p === "/dashboard" || p === "/login" || p === "/signup" || p.startsWith("/api/")) res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive, nosnippet, noai, noimageai");
+  if (p === "/dashboard" || p === "/login" || p === "/signup" || p === "/forgot" || p === "/reset" || p.startsWith("/api/")) res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive, nosnippet, noai, noimageai");
   res.setHeader("Content-Security-Policy", CSP);
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "DENY");
@@ -326,7 +332,7 @@ async function applyLivePrices(list) {
 // ---------- static files (served from memory, re-read when the file changes) ----------
 const MIME = { ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon" };
 const PAGES = { "/": "index.html", "/login": "login.html", "/signup": "signup.html", "/dashboard": "dashboard.html",
-  "/terms": "terms.html", "/privacy": "privacy.html", "/refund": "refund.html", "/contact": "contact.html" };
+  "/forgot": "forgot.html", "/reset": "reset.html", "/terms": "terms.html", "/privacy": "privacy.html", "/refund": "refund.html", "/contact": "contact.html" };
 const assets = new Map();
 function asset(file) {
   try {
@@ -387,8 +393,8 @@ const server = http.createServer(async (req, res) => {
         const em = String(email || "").trim().toLowerCase();
         const pw = String(password || "");
         if (em.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) return json(req, res, 400, { error: "Enter a valid email." });
-        if (pw.length < 8 || pw.length > 128) return json(req, res, 400, { error: "Password must be 8–128 characters." });
-        if (new Set(pw).size < 4 || COMMON.has(pw.toLowerCase()) || pw.toLowerCase() === em) return json(req, res, 400, { error: "That password is too easy to guess. Choose another." });
+        const pwErr = passwordError(pw, em);
+        if (pwErr) return json(req, res, 400, { error: pwErr });
         const salt = crypto.randomBytes(16).toString("hex");
         const hash = (await scrypt(pw, salt)).toString("hex");
         const users = readUsers();                                  // re-read AFTER hashing so concurrent signups can't both win
@@ -415,6 +421,41 @@ const server = http.createServer(async (req, res) => {
         const u = currentUser(req);
         if (u) { const users = readUsers(); const i = users.findIndex((x) => x.id === u.id); if (i >= 0) { users[i].sv = (users[i].sv || 0) + 1; writeUsers(users); } } // revokes every session of this user
         clearSession(req, res);
+        return json(req, res, 200, { ok: true });
+      }
+      // Password reset. The answer never reveals whether an account exists; the link is single-use, valid 30 minutes, and only its hash is stored.
+      if (p === "/api/password/forgot" && req.method === "POST") {
+        if (limited("forgot:" + ip, 6, 3600_000) || limited("auth:" + ip, 20, 60_000)) return json(req, res, 429, { error: "Too many attempts. Try again later." });
+        const { email } = await readBody(req);
+        const em = String(email || "").trim().toLowerCase().slice(0, 254);
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) return json(req, res, 400, { error: "Enter a valid email." });
+        if (!mailer.configured) return json(req, res, 503, { error: "Password reset email is not set up yet. Contact support to reset your password." });
+        const known = readUsers().find((u) => u.email === em);
+        if (known && !limited("forgot-acct:" + em, 3, 3600_000)) {
+          const token = crypto.randomBytes(32).toString("base64url");
+          const users = readUsers(), i = users.findIndex((u) => u.id === known.id);
+          if (i >= 0) { users[i].reset = { h: crypto.createHash("sha256").update(token).digest("hex"), exp: Date.now() + 30 * 60_000 }; writeUsers(users); }
+          const base = (process.env.SITE_URL || req.headers.origin || "").replace(/\/$/, "");
+          mailer.send({ to: em, subject: "Reset your Polipredict password", text: `Someone asked to reset the password for this Polipredict account.\n\nOpen this link within 30 minutes to choose a new password:\n${base}/reset?token=${token}\n\nIf this was not you, ignore this email. Your password stays the same.` })
+            .catch((e) => log("reset email failed:", e.message));       // not awaited: response time is the same for unknown emails
+          log("password reset requested for", known.id);
+        }
+        return json(req, res, 200, { ok: true });
+      }
+      if (p === "/api/password/reset" && req.method === "POST") {
+        if (limited("reset:" + ip, 10, 3600_000)) return json(req, res, 429, { error: "Too many attempts. Try again later." });
+        const { token, password } = await readBody(req);
+        const pw = String(password || ""), h = crypto.createHash("sha256").update(String(token || "")).digest("hex");
+        const users = readUsers(), i = users.findIndex((u) => u.reset && u.reset.h === h);
+        if (i < 0 || users[i].reset.exp < Date.now()) return json(req, res, 400, { error: "This reset link is invalid or has expired. Request a new one." });
+        const pwErr = passwordError(pw, users[i].email);
+        if (pwErr) return json(req, res, 400, { error: pwErr });
+        const salt = crypto.randomBytes(16).toString("hex"), hash = (await scrypt(pw, salt)).toString("hex");
+        const fresh = readUsers(), j = fresh.findIndex((u) => u.reset && u.reset.h === h);     // re-read after hashing: a second use of the same link loses the race
+        if (j < 0) return json(req, res, 400, { error: "This reset link is invalid or has expired. Request a new one." });
+        fresh[j].salt = salt; fresh[j].hash = hash; fresh[j].sv = (fresh[j].sv || 0) + 1; delete fresh[j].reset;   // sv++ signs the account out everywhere
+        writeUsers(fresh); failed.delete(fresh[j].email);
+        log("password reset completed for", fresh[j].id);
         return json(req, res, 200, { ok: true });
       }
       if (p === "/api/preview" && req.method === "GET") {         // public: the 3 soonest real markets for the landing page
@@ -482,7 +523,7 @@ const server = http.createServer(async (req, res) => {
     if (PAGES[p]) {
       const user = currentUser(req);
       if (p === "/dashboard" && !user) { res.writeHead(302, { Location: "/login" }); return res.end(); }
-      if ((p === "/login" || p === "/signup") && user) { res.writeHead(302, { Location: "/dashboard" }); return res.end(); }
+      if ((p === "/login" || p === "/signup" || p === "/forgot") && user) { res.writeHead(302, { Location: "/dashboard" }); return res.end(); }
       if (serveAsset(req, res, path.join(PUBLIC_DIR, PAGES[p]), "text/html; charset=utf-8")) return;
     }
     // static assets: only whitelisted types (never .html directly), no dotfiles, no traversal

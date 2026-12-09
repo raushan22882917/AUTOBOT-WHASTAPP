@@ -20,10 +20,13 @@
     <label for="password">Password</label>
     <input id="password" type="password" autocomplete="current-password" required>
     <div class="err" id="err"></div>
+    <div class="ok" id="ok" hidden>Password updated. Log in with your new password.</div>
     <button class="btn primary" id="go" type="submit">Log in</button>
+    <p class="alt"><a href="/forgot">Forgot your password?</a></p>
     <p class="alt">New here? <a href="/signup">Create an account</a></p>
   </form>
 </main>
+<script src="/login-notice.js"></script>
 <script src="/auth.js" data-endpoint="/api/login" data-fields="email,password"></script>
 </body>
 </html>

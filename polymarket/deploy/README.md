@@ -37,3 +37,16 @@ BUSINESS_NAME=Your registered name
 
 In the Razorpay dashboard add a webhook to `https://polipredict.autobot360.com/api/razorpay/webhook` with events `subscription.authenticated, activated, charged, pending, halted, cancelled, completed`. Then `docker compose -p expiry-radar up -d --build`.
 When syncing code with rsync `--delete`, exclude `deploy/billing.env`, or it is deleted.
+
+## Backups and restore
+`deploy/backup.sh` archives the data volume (users, subscriptions, billing ledger, session secret, track record) and `billing.env`
+into `/root/polipredict-backups/` (mode 700), verifies the archive, and keeps the newest 20. Cron on the server runs it at 02:15 and 14:15.
+Set `BACKUP_REMOTE=user@host:/path` in the cron line to also copy them off the server — a backup on the same disk is lost with the disk.
+
+Restore (stop the app first so nothing overwrites the files):
+```
+cd /opt/expiry-radar/deploy && docker compose -p expiry-radar stop
+docker run --rm -v expiry-radar_radar-data:/data -v /root/polipredict-backups:/in alpine sh -c 'rm -rf /data/* && tar xzf /in/data-YYYY-MM-DD-HHMM.tgz -C /data && chown -R 1000:1000 /data'
+docker compose -p expiry-radar start
+```
+Test a restore on a copy before you need it.

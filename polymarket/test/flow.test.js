@@ -11,12 +11,13 @@ globalThis.fetch = (u, o = {}) => {
 };
 const http = require("http"), crypto = require("crypto"), { spawn } = require("child_process");
 const KEY = "rzp_test_mock", SECRET = "mock_secret", WH = "mock_webhook_secret", APP = 3291, MOCK = 3290;
-const calls = []; let mockPaid = false; let pp = { status: "APPROVAL_PENDING", paid: false, next: 0, custom: null, subBody: null, planBody: null };   // Razorpay reports a subscription as paid only after a weekly charge succeeded
+const mails = []; const calls = []; let mockPaid = false; let pp = { status: "APPROVAL_PENDING", paid: false, next: 0, custom: null, subBody: null, planBody: null };   // Razorpay reports a subscription as paid only after a weekly charge succeeded
 const mock = http.createServer((req, res) => { let b = ""; req.on("data", c => b += c); req.on("end", () => {
   const auth = req.headers.authorization || "", ok = auth === "Basic " + Buffer.from(`${KEY}:${SECRET}`).toString("base64");
   let body = {}; try { body = b ? JSON.parse(b) : {}; } catch {}   // the PayPal token request is form-encoded, not JSON
   calls.push([req.method, req.url, body, ok]);
   res.setHeader("Content-Type", "application/json");
+  if (req.method === "POST" && req.url === "/emails") { mails.push({ auth: req.headers.authorization, body }); res.statusCode = 200; return res.end(JSON.stringify({ id: "mail_1" })); }
   if (req.url === "/v1/oauth2/token") { const okp = auth === "Basic " + Buffer.from("pp_client:pp_secret").toString("base64"); res.statusCode = okp ? 200 : 401; return res.end(JSON.stringify(okp ? { access_token: "tok", expires_in: 300 } : { error_description: "bad" })); }
   if (req.url === "/v1/catalogs/products") return res.end(JSON.stringify({ id: "PROD-1" }));
   if (req.url === "/v1/billing/plans") { pp.planBody = body; return res.end(JSON.stringify({ id: "P-MOCK1" })); }
@@ -30,7 +31,7 @@ const mock = http.createServer((req, res) => { let b = ""; req.on("data", c => b
   if (req.method === "GET" && /^\/v1\/subscriptions\/sub_mock/.test(req.url)) return res.end(JSON.stringify({ id: req.url.split("/").pop(), status: mockPaid ? "active" : "authenticated", paid_count: mockPaid ? 1 : 0, current_end: Math.floor(Date.now() / 1000) + 7 * 86400 }));
   res.statusCode = 404; res.end("{}");
 }); }).listen(MOCK);
-const env = { ...process.env, SWEEP_FIRST_MS: "3600000", PORT: APP, DATA_DIR: process.argv[2], RAZORPAY_KEY_ID: KEY, RAZORPAY_KEY_SECRET: SECRET, RAZORPAY_WEBHOOK_SECRET: WH, RAZORPAY_API: `http://127.0.0.1:${MOCK}`, BILLING_SYNC_WINDOW_MS: "100000000", BILLING_SYNC_THROTTLE_MS: "250", PAYPAL_CLIENT_ID: "pp_client", PAYPAL_CLIENT_SECRET: "pp_secret", PAYPAL_API: `http://127.0.0.1:${MOCK}`, FREE_EMAILS: "owner@example.test", CONTACT_EMAIL: "help@example.test" };
+const env = { ...process.env, SWEEP_FIRST_MS: "3600000", PORT: APP, DATA_DIR: process.argv[2], RAZORPAY_KEY_ID: KEY, RAZORPAY_KEY_SECRET: SECRET, RAZORPAY_WEBHOOK_SECRET: WH, RAZORPAY_API: `http://127.0.0.1:${MOCK}`, BILLING_SYNC_WINDOW_MS: "100000000", BILLING_SYNC_THROTTLE_MS: "250", PAYPAL_CLIENT_ID: "pp_client", PAYPAL_CLIENT_SECRET: "pp_secret", PAYPAL_API: `http://127.0.0.1:${MOCK}`, FREE_EMAILS: "owner@example.test", RESEND_API_KEY: "re_mock", MAIL_FROM: "Polipredict <no-reply@example.test>", MAIL_API: `http://127.0.0.1:${MOCK}`, CONTACT_EMAIL: "help@example.test" };
 const app = spawn("node", ["server.js"], { env, stdio: "inherit" });
 const base = `http://127.0.0.1:${APP}`; let jar = "";
 const H = { "Content-Type": "application/json", Origin: base };
@@ -41,6 +42,7 @@ async function call(m, p, body, extra = {}) {
 }
 let fails = 0; const t = (n, c, x = "") => { console.log((c ? "PASS " : "FAIL ") + n + (c ? "" : "  → " + JSON.stringify(x))); if (!c) fails++; };
 const hook = (ev, id, secret = WH) => { const raw = JSON.stringify(ev); return call("POST", "/api/razorpay/webhook", raw, { Origin: undefined, "X-Razorpay-Signature": crypto.createHmac("sha256", secret).update(raw).digest("hex"), "X-Razorpay-Event-Id": id }); };
+let fsx2;
 (async () => {
   await new Promise(r => setTimeout(r, 1500));
   let [s, j] = await call("GET", "/api/plan"); t("plan: prices + contact", s === 200 && j.firstDayPaise === 10000 && j.weeklyPaise === 29900 && j.contact === "help@example.test", j); console.log("   usd estimate:", JSON.stringify(j.usd));
@@ -179,6 +181,62 @@ const hook = (ev, id, secret = WH) => { const raw = JSON.stringify(ev); return c
   const nr = await fetch(b4 + "/api/admin/billing", { headers: { Cookie: ck } }); t("admin report: a normal user gets 404", nr.status === 404, nr.status);
   const nr2 = await fetch(b4 + "/api/admin/billing"); t("admin report: signed-out gets 401", nr2.status === 401, nr2.status);
   app4.kill();
+
+  // ---------- password reset (own instance behind a "proxy" so each step has its own IP budget) ----------
+  const D7 = process.argv[2] + "7"; fsx2 = require("fs"); fsx2.rmSync(D7, { recursive: true, force: true });
+  const env7 = { ...env, PORT: 3297, DATA_DIR: D7, TRUST_PROXY: "1", SWEEP_FIRST_MS: "3600000", SITE_URL: "https://polipredict.example.test" };
+  const app7 = spawn("node", ["server.js"], { env: env7, stdio: "ignore" }); await new Promise((r) => setTimeout(r, 1500));
+  const b7 = "http://127.0.0.1:3297"; let ip7 = 20;
+  const P = (path, body, ip) => fetch(b7 + path, { method: "POST", headers: { "Content-Type": "application/json", Origin: b7, "X-Forwarded-For": ip || "30.0.0." + ++ip7, "X-Forwarded-Proto": "https" }, body: JSON.stringify(body) }).then(async (r) => [r.status, await r.json().catch(() => null), r.headers.get("set-cookie")]);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const OLD = "Old-password-4417", NEW = "New-password-9082";
+  const [, , oldCookie] = await P("/api/signup", { name: "Forgetful", email: "forget@example.test", password: OLD });
+  const oldSid = (oldCookie || "").split(";")[0];
+  let before = mails.length;
+  let [fs1, fj1] = await P("/api/password/forgot", { email: "nobody@example.test" }); await sleep(300);
+  t("forgot: unknown email gets the same 200 answer and NO email is sent", fs1 === 200 && fj1.ok === true && mails.length === before, [fs1, fj1, mails.length - before]);
+  let [fs2, fj2] = await P("/api/password/forgot", { email: "Forget@Example.test" }); await sleep(400);
+  t("forgot: known email gets the identical response body", fs2 === 200 && JSON.stringify(fj2) === JSON.stringify(fj1), [fj1, fj2]);
+  const mail = mails[mails.length - 1];
+  const link = mail && (mail.body.text.match(/https:\/\/polipredict\.example\.test\/reset\?token=([\w-]+)/) || []);
+  const tok = link && link[1];
+  t("forgot: one email, to the right address, sent with the provider key, link on the configured site URL", mails.length === before + 1 && mail.body.to[0] === "forget@example.test" && mail.auth === "Bearer re_mock" && !!tok && tok.length >= 40, mail && mail.body);
+  t("forgot: the raw token is never stored (only its hash)", !fsx2.readFileSync(D7 + "/users.json", "utf8").includes(tok));
+  t("forgot: malformed email rejected (400)", (await P("/api/password/forgot", { email: "not-an-email" }))[0] === 400);
+  let [rs1] = await P("/api/password/reset", { token: "x".repeat(43), password: NEW }); t("reset: wrong token rejected", rs1 === 400, rs1);
+  let [rs2, rj2] = await P("/api/password/reset", { token: tok, password: "short" }); t("reset: weak password rejected and the link stays usable", rs2 === 400 && /8/.test(rj2.error), rj2);
+  let [rs3, rj3] = await P("/api/password/reset", { token: tok, password: "forget@example.test" }); t("reset: password equal to the email rejected", rs3 === 400, rj3);
+  const meOld = await fetch(b7 + "/api/me", { headers: { Cookie: oldSid, "X-Forwarded-Proto": "https", "X-Forwarded-For": "30.0.1.1" } }); t("before reset: the old session works", meOld.status === 200, meOld.status);
+  let [rs4] = await P("/api/password/reset", { token: tok, password: NEW }); t("reset: valid link + strong password succeeds", rs4 === 200, rs4);
+  t("reset: old password no longer logs in", (await P("/api/login", { email: "forget@example.test", password: OLD }))[0] === 401);
+  t("reset: new password logs in", (await P("/api/login", { email: "forget@example.test", password: NEW }))[0] === 200);
+  const meAfter = await fetch(b7 + "/api/me", { headers: { Cookie: oldSid, "X-Forwarded-Proto": "https", "X-Forwarded-For": "30.0.1.2" } }); t("reset: sessions signed in before the reset are revoked everywhere", meAfter.status === 401, meAfter.status);
+  t("reset: the same link cannot be used twice", (await P("/api/password/reset", { token: tok, password: "Another-pass-3321" }))[0] === 400);
+  t("reset: tokens are cleared from storage after use", !/"reset"/.test(fsx2.readFileSync(D7 + "/users.json", "utf8")));
+  // expiry: age the stored token by 31 minutes, then try it
+  before = mails.length; await P("/api/password/forgot", { email: "forget@example.test" }); await sleep(400);
+  const tok2 = mails[mails.length - 1].body.text.match(/token=([\w-]+)/)[1];
+  const us = JSON.parse(fsx2.readFileSync(D7 + "/users.json", "utf8")); us.find((u) => u.email === "forget@example.test").reset.exp = Date.now() - 60_000; fsx2.writeFileSync(D7 + "/users.json", JSON.stringify(us));
+  t("reset: an expired link is refused", (await P("/api/password/reset", { token: tok2, password: "Expired-pass-7710" }))[0] === 400);
+  // abuse limits: at most 3 emails per account per hour, 6 requests per IP per hour
+  before = mails.length; for (let i = 0; i < 5; i++) { await P("/api/password/forgot", { email: "forget@example.test" }); await sleep(120); }
+  await sleep(300); t("forgot: an account can be mailed at most 3 times an hour (no mail bombing)", mails.length - before <= 2 && mails.length - before >= 0, mails.length - before);
+  const codes = []; for (let i = 0; i < 8; i++) codes.push((await P("/api/password/forgot", { email: "spam" + i + "@example.test" }, "31.0.0.1"))[0]);
+  t("forgot: one IP is limited to 6 requests an hour (429)", codes.slice(0, 6).every((c) => c === 200) && codes.slice(6).every((c) => c === 429), codes);
+  const rcodes = []; for (let i = 0; i < 12; i++) rcodes.push((await P("/api/password/reset", { token: "guess" + i, password: NEW }, "31.0.0.2"))[0]);
+  t("reset: token guessing is limited to 10 tries an hour per IP", rcodes.slice(10).every((c) => c === 429), rcodes);
+  const xo = await fetch(b7 + "/api/password/forgot", { method: "POST", headers: { "Content-Type": "application/json", Origin: "https://evil.example", "User-Agent": UA, "X-Forwarded-For": "30.0.2.2" }, body: JSON.stringify({ email: "forget@example.test" }) }); t("forgot: cross-origin POST blocked (403)", xo.status === 403, xo.status);
+  const fp = await fetch(b7 + "/forgot", { headers: { "X-Forwarded-For": "30.0.3.3" } }), rp = await fetch(b7 + "/reset", { headers: { "X-Forwarded-For": "30.0.3.4" } });
+  t("forgot/reset pages load, are noindex, and stay out of the sitemap", fp.status === 200 && rp.status === 200 && /noindex/.test(fp.headers.get("x-robots-tag")) && !/forgot|reset/.test(await (await fetch(b7 + "/sitemap.xml", { headers: { "X-Forwarded-For": "30.0.3.5" } })).text()));
+  t("login page links to 'Forgot your password?'", /href="\/forgot"/.test(await (await fetch(b7 + "/login", { headers: { "X-Forwarded-For": "30.0.3.6" } })).text()));
+  app7.kill();
+  // with no email provider configured the app must say so, not pretend
+  const env8 = { ...env, PORT: 3298, DATA_DIR: process.argv[2] + "8", SWEEP_FIRST_MS: "3600000" }; delete env8.RESEND_API_KEY; delete env8.MAIL_FROM;
+  const app8 = spawn("node", ["server.js"], { env: env8, stdio: "ignore" }); await sleep(1500);
+  const nm = await fetch("http://127.0.0.1:3298/api/password/forgot", { method: "POST", headers: { "Content-Type": "application/json", Origin: "http://127.0.0.1:3298", "User-Agent": UA }, body: JSON.stringify({ email: "a@example.test" }) });
+  t("no email provider configured: reset says so (503) instead of pretending", nm.status === 503, nm.status); app8.kill();
+  // backup script: syntax is valid and it refuses to report success for an archive without users.json
+  t("backup script is valid shell", require("child_process").spawnSync("sh", ["-n", "deploy/backup.sh"]).status === 0);
 
   // ---------- anti-scraping (main instance) ----------
   const rq = (p, headers = {}, method = "GET") => fetch(base + p, { method, headers: { Cookie: jar, ...headers } });

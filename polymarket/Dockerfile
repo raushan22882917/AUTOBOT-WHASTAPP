@@ -1,7 +1,7 @@
 FROM node:20-alpine
 ENV NODE_ENV=production PORT=3000 HOST=0.0.0.0 DATA_DIR=/data TRUST_PROXY=1
 WORKDIR /app
-COPY server.js predictor.js tracker.js billing.js paypal.js package.json ./
+COPY server.js predictor.js tracker.js billing.js paypal.js mailer.js package.json ./
 COPY public ./public
 COPY model ./model
 RUN mkdir /data && chown node:node /data
