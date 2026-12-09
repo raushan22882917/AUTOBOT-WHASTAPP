@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sign up — Expiry Radar</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="glow"></div>
+<div class="wrap"><nav class="nav"><a class="logo" href="/"><span class="logo-mark"><i></i></span>Expiry Radar</a></nav></div>
+<main class="auth">
+  <form class="card" id="f" novalidate>
+    <h2>Create your account</h2>
+    <p class="lead">Free. No Polymarket account or API key needed.</p>
+    <label for="name">Name</label>
+    <input id="name" type="text" autocomplete="name" autofocus>
+    <label for="email">Email</label>
+    <input id="email" type="email" autocomplete="email" required>
+    <label for="password">Password <span style="font-weight:400">(8+ characters)</span></label>
+    <input id="password" type="password" autocomplete="new-password" minlength="8" required>
+    <div class="err" id="err"></div>
+    <button class="btn primary" id="go" type="submit">Sign up</button>
+    <p class="alt">Already have an account? <a href="/login">Log in</a></p>
+  </form>
+</main>
+<script src="/auth.js"></script>
+<script>authForm('/api/signup', ['name','email','password']);</script>
+</body>
+</html>

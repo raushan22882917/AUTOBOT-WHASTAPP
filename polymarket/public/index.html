@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Expiry Radar — Polymarket markets closing in 5 minutes</title>
+<meta name="description" content="Live dashboard of every Polymarket market expiring in the next 5 minutes, with countdowns and odds.">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="glow"></div>
+<div class="wrap">
+  <nav class="nav">
+    <a class="logo" href="/"><span class="logo-mark"><i></i></span>Expiry Radar</a>
+    <div class="nav-links">
+      <a class="btn" href="/login">Log in</a>
+      <a class="btn primary" href="/signup">Sign up free</a>
+    </div>
+  </nav>
+
+  <section class="hero">
+    <span class="pill"><span class="dot"></span> Live data from Polymarket</span>
+    <h1>Never miss a market that's <span class="grad">about to expire</span></h1>
+    <p class="sub">Every Polymarket market closing in the next 5 minutes — with live countdowns, odds and volume — on one screen.</p>
+    <div class="cta">
+      <a class="btn primary lg" href="/signup">Get started free</a>
+      <a class="btn lg" href="/login">I have an account</a>
+    </div>
+
+    <!-- filled with real, live Polymarket data; stays hidden if none is available -->
+    <div class="preview" id="preview" hidden></div>
+  </section>
+
+  <section class="features">
+    <div class="feature"><div class="ico">⏱</div><h3>Live countdowns</h3><p>Every card ticks down to the second and turns red in the final minute.</p></div>
+    <div class="feature"><div class="ico">📊</div><h3>Odds at a glance</h3><p>See Yes/No (or Up/Down) probabilities, volume and liquidity without opening each market.</p></div>
+    <div class="feature"><div class="ico">🔓</div><h3>No API key needed</h3><p>Powered by Polymarket's public Gamma API — read-only market data, nothing to configure.</p></div>
+    <div class="feature"><div class="ico">⚡</div><h3>Auto-refresh</h3><p>The list refreshes every few seconds and expired markets drop off automatically.</p></div>
+  </section>
+
+  <section class="steps">
+    <div class="step"><b>01</b><h3>Create an account</h3><p>Sign up with your email in seconds.</p></div>
+    <div class="step"><b>02</b><h3>Open the dashboard</h3><p>All markets ending within 5 minutes, soonest first.</p></div>
+    <div class="step"><b>03</b><h3>Jump to Polymarket</h3><p>One click opens the market so you can act before it closes.</p></div>
+  </section>
+
+  <section class="cta-band">
+    <h2>See what's closing right now</h2>
+    <p>Free to use. Not financial advice — data is informational only.</p>
+    <a class="btn primary lg" href="/signup">Create free account</a>
+  </section>
+</div>
+<footer><div class="wrap">© Expiry Radar · Unofficial tool, not affiliated with Polymarket.</div></footer>
+
+<script>
+const box = document.getElementById('preview');
+let rows = [];
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const clock = (s) => String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+function draw() {
+  const live = rows.filter((m) => new Date(m.endDate) > Date.now());
+  box.hidden = !live.length;
+  box.innerHTML = '<div class="row" style="color:var(--muted);font-size:12px"><span class="dot"></span>Live right now on Polymarket</div>' +
+    live.map((m) => `<div class="row"><span class="q">${esc(m.question)}</span><span class="timer" data-end="${esc(m.endDate)}">${clock(Math.max(0, Math.floor((new Date(m.endDate) - Date.now()) / 1000)))}</span></div>`).join('');
+}
+async function load() {
+  try { rows = (await (await fetch('/api/preview')).json()).markets || []; } catch { rows = []; }
+  draw();
+}
+load(); setInterval(load, 15000); setInterval(draw, 1000);
+</script>
+</body>
+</html>

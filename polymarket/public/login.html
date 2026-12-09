@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Log in — Expiry Radar</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="glow"></div>
+<div class="wrap"><nav class="nav"><a class="logo" href="/"><span class="logo-mark"><i></i></span>Expiry Radar</a></nav></div>
+<main class="auth">
+  <form class="card" id="f" novalidate>
+    <h2>Welcome back</h2>
+    <p class="lead">Log in to see markets expiring soon.</p>
+    <label for="email">Email</label>
+    <input id="email" type="email" autocomplete="email" required autofocus>
+    <label for="password">Password</label>
+    <input id="password" type="password" autocomplete="current-password" required>
+    <div class="err" id="err"></div>
+    <button class="btn primary" id="go" type="submit">Log in</button>
+    <p class="alt">New here? <a href="/signup">Create an account</a></p>
+  </form>
+</main>
+<script src="/auth.js"></script>
+<script>authForm('/api/login', ['email','password']);</script>
+</body>
+</html>

@@ -1,0 +1,263 @@
+{
+ "split": {
+  "train": [
+   "2026-10-10 14:15",
+   "2026-11-21 13:20"
+  ],
+  "validation": [
+   "2026-11-21 13:25",
+   "2026-11-30 13:10"
+  ],
+  "test": [
+   "2026-11-30 13:15",
+   "2026-12-09 13:05"
+  ],
+  "rows": {
+   "train": 483440,
+   "val": 103600,
+   "test": 103620
+  }
+ },
+ "always_up_accuracy": 0.5192,
+ "models": {
+  "Random-walk formula \u03a6(z)": {
+   "n": 103620,
+   "accuracy": 0.7433,
+   "log_loss": 0.4762,
+   "brier": 0.1604,
+   "auc": 0.8451
+  },
+  "Logistic regression": {
+   "n": 103620,
+   "accuracy": 0.7493,
+   "log_loss": 0.468,
+   "brier": 0.1578,
+   "auc": 0.8487
+  },
+  "Neural net (MLP 64-32)": {
+   "n": 103620,
+   "accuracy": 0.7431,
+   "log_loss": 0.4843,
+   "brier": 0.1627,
+   "auc": 0.8408
+  },
+  "Gradient boosting": {
+   "n": 103620,
+   "accuracy": 0.7514,
+   "log_loss": 0.463,
+   "brier": 0.1571,
+   "auc": 0.8501
+  },
+  "Ensemble LR+MLP (calibrated) \u2014 SERVED": {
+   "n": 103620,
+   "accuracy": 0.7494,
+   "log_loss": 0.465,
+   "brier": 0.1574,
+   "auc": 0.8492
+  }
+ },
+ "by_minutes_left": {
+  "5": {
+   "n": 20724,
+   "accuracy": 0.5585,
+   "log_loss": 0.6835,
+   "brier": 0.2452,
+   "auc": 0.5781
+  },
+  "4": {
+   "n": 20724,
+   "accuracy": 0.6826,
+   "log_loss": 0.5946,
+   "brier": 0.2041,
+   "auc": 0.7486
+  },
+  "3": {
+   "n": 20724,
+   "accuracy": 0.755,
+   "log_loss": 0.4955,
+   "brier": 0.1642,
+   "auc": 0.8393
+  },
+  "2": {
+   "n": 20724,
+   "accuracy": 0.8276,
+   "log_loss": 0.37,
+   "brier": 0.1187,
+   "auc": 0.9148
+  },
+  "1": {
+   "n": 20724,
+   "accuracy": 0.9232,
+   "log_loss": 0.1816,
+   "brier": 0.0549,
+   "auc": 0.9811
+  }
+ },
+ "by_confidence": [
+  {
+   "bucket": "50-60%",
+   "n": 28541,
+   "avg_confidence": 0.5454,
+   "actual_accuracy": 0.5423
+  },
+  {
+   "bucket": "60-70%",
+   "n": 15836,
+   "avg_confidence": 0.6466,
+   "actual_accuracy": 0.6289
+  },
+  {
+   "bucket": "70-80%",
+   "n": 13180,
+   "avg_confidence": 0.7495,
+   "actual_accuracy": 0.7263
+  },
+  {
+   "bucket": "80-90%",
+   "n": 14025,
+   "avg_confidence": 0.8512,
+   "actual_accuracy": 0.8302
+  },
+  {
+   "bucket": "90-100%",
+   "n": 32038,
+   "avg_confidence": 0.9689,
+   "actual_accuracy": 0.9675
+  }
+ ],
+ "by_asset": {
+  "btc": {
+   "n": 12950,
+   "accuracy": 0.7538,
+   "log_loss": 0.4579,
+   "brier": 0.1551,
+   "auc": 0.8536
+  },
+  "eth": {
+   "n": 12950,
+   "accuracy": 0.7501,
+   "log_loss": 0.462,
+   "brier": 0.1565,
+   "auc": 0.8506
+  },
+  "sol": {
+   "n": 12950,
+   "accuracy": 0.7493,
+   "log_loss": 0.4664,
+   "brier": 0.1575,
+   "auc": 0.849
+  },
+  "xrp": {
+   "n": 12950,
+   "accuracy": 0.7499,
+   "log_loss": 0.463,
+   "brier": 0.1567,
+   "auc": 0.8501
+  },
+  "doge": {
+   "n": 12955,
+   "accuracy": 0.7456,
+   "log_loss": 0.4745,
+   "brier": 0.1609,
+   "auc": 0.8431
+  },
+  "bnb": {
+   "n": 12955,
+   "accuracy": 0.7523,
+   "log_loss": 0.4632,
+   "brier": 0.1565,
+   "auc": 0.851
+  },
+  "hype": {
+   "n": 12955,
+   "accuracy": 0.743,
+   "log_loss": 0.4722,
+   "brier": 0.1606,
+   "auc": 0.8431
+  },
+  "zec": {
+   "n": 12955,
+   "accuracy": 0.7511,
+   "log_loss": 0.461,
+   "brier": 0.1556,
+   "auc": 0.8533
+  }
+ },
+ "real_polymarket": {
+  "markets": 4608,
+  "label_proxy_agreement": 0.9592,
+  "by_minutes_left": {
+   "5": {
+    "n": 4608,
+    "accuracy": 0.5519
+   },
+   "4": {
+    "n": 4608,
+    "accuracy": 0.6851
+   },
+   "3": {
+    "n": 4608,
+    "accuracy": 0.7537
+   },
+   "2": {
+    "n": 4608,
+    "accuracy": 0.8253
+   },
+   "1": {
+    "n": 4608,
+    "accuracy": 0.9082
+   }
+  },
+  "overall_accuracy": 0.7448
+ },
+ "vs_market": {
+  "n_markets": 2304,
+  "by_minutes_left": {
+   "5": {
+    "n": 2304,
+    "model_acc": 0.5269,
+    "market_acc": 0.5069,
+    "model_logloss": 0.694,
+    "market_logloss": 0.6937,
+    "blend_acc": 0.5226
+   },
+   "4": {
+    "n": 2304,
+    "model_acc": 0.6984,
+    "market_acc": 0.5699,
+    "model_logloss": 0.5709,
+    "market_logloss": 0.6872,
+    "blend_acc": 0.6753
+   },
+   "3": {
+    "n": 2304,
+    "model_acc": 0.7635,
+    "market_acc": 0.717,
+    "model_logloss": 0.4886,
+    "market_logloss": 0.5518,
+    "blend_acc": 0.7574
+   },
+   "2": {
+    "n": 2304,
+    "model_acc": 0.819,
+    "market_acc": 0.7639,
+    "model_logloss": 0.3794,
+    "market_logloss": 0.4742,
+    "blend_acc": 0.8194
+   },
+   "1": {
+    "n": 2304,
+    "model_acc": 0.8963,
+    "market_acc": 0.8351,
+    "model_logloss": 0.231,
+    "market_logloss": 0.3663,
+    "blend_acc": 0.8937
+   }
+  },
+  "disagreement": {
+   "n": 5884,
+   "model_right": 0.7675,
+   "market_right": 0.6591
+  }
+ }
+}

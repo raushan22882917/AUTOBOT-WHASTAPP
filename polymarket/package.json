@@ -1,0 +1,8 @@
+{
+  "name": "polymarket-expiry-radar",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Landing, auth and dashboard showing Polymarket markets expiring in the next 5 minutes",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" }
+}
